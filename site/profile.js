@@ -82,6 +82,8 @@ function renderOwnProfile() {
 function profileErrorText(err) {
   const msg = String(err?.message || err || '');
   if (!navigator.onLine || /failed to fetch|networkerror|load failed/i.test(msg)) return 'İnternet bağlantısı yoxdur. Profil dəyişmədi.';
+  if (err?.code === '23505' && (err?.hint === 'username_reserved' || /recently/.test(msg))) return 'Bu ad yaxınlarda başqasında olub: 30 gün yalnız əvvəlki sahibi götürə bilər. Başqasını seçin.';
+  if (err?.code === 'P0001' && (err?.hint === 'username_change_limit' || /username changes/.test(msg))) return 'İstifadəçi adını son 30 gündə çox dəyişmisiniz. Bir az sonra yenidən cəhd edin.';
   if (err?.code === '23505') return 'Bu istifadəçi adı artıq tutulub. Başqasını seçin.';
   if (err?.code === '23514' && /username/.test(msg)) return 'İstifadəçi adı 3–20 simvol olmalıdır: kiçik latın hərfləri, rəqəm və _.';
   if (err?.code === '23514' && /display_name/.test(msg)) return 'Görünən ad ən çox 50 simvol ola bilər, sətir keçidi və görünməz simvollar olmadan.';

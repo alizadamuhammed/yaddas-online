@@ -18,6 +18,7 @@ function socialErrorText(err) {
   if (err?.code === '42P01' || err?.code === 'PGRST205') return 'Bazada dostluq hissəsi yoxdur (supabase/004_friends.sql işlədilməyib).';
   if (err?.code === 'P0001' && /today/.test(msg)) return 'Bu gün çox sorğu göndərmisiniz. Sabah yenidən cəhd edin.';
   if (err?.code === 'P0001' && /pending/.test(msg)) return 'Cavab gözləyən sorğularınız çoxdur (50). Bəzilərini ləğv edin və ya cavab gözləyin.';
+  if (err?.code === 'P0001' && (err?.hint === 'friend_declined_cooldown' || /declined/.test(msg))) return 'Bu istifadəçi sorğunuzu bu yaxınlarda qəbul etməyib. Ona 30 gün yenidən sorğu göndərmək olmur.';
   if (err?.code === '23505') return 'Bu istifadəçi ilə artıq sorğu və ya dostluq var.';
   if (err?.code === '23503') return 'Bu istifadəçi artıq yoxdur (hesabı silinib).';
   if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: yenidən daxil olun.';

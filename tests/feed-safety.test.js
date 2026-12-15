@@ -153,3 +153,19 @@ test('köhnə dostlar (GitHub): səhv qeyd siyahını sındırmır, qeyd sahəsi
   for (const k of ['note', 'reviews', 'srs']) assert.equal(k in copy, false, k + ' copied');
   assert.deepEqual(D.errors, []);
 });
+
+test('xəta mətnləri: imtinadan sonra 30 gün, köhnə ad 30 gün, ad dəyişmə limiti', async () => {
+  const supa = fakeSupabase({ users: {} });
+  const D = await device(supa);
+  const t = await D.page.evaluate(() => [
+    socialErrorText({ code: 'P0001', message: 'friend request was declined recently', hint: 'friend_declined_cooldown' }),
+    profileErrorText({ code: '23505', message: 'username was in use recently', hint: 'username_reserved' }),
+    profileErrorText({ code: '23505', message: 'duplicate key value' }),
+    profileErrorText({ code: 'P0001', message: 'too many username changes', hint: 'username_change_limit' }),
+  ]);
+  assert.match(t[0], /30 gün/);
+  assert.match(t[1], /yaxınlarda başqasında/);
+  assert.match(t[2], /artıq tutulub/);
+  assert.match(t[3], /çox dəyişmisiniz/);
+  assert.deepEqual(D.errors, []);
+});
