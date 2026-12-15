@@ -14,8 +14,18 @@ create table if not exists public.profiles (
 -- Case-insensitive uniqueness (the check already forces lower case; this guards future changes).
 create unique index if not exists profiles_username_lower_idx on public.profiles (lower(username));
 
+-- Limits on the owner-editable columns (added separately so re-running upgrades an older table).
+alter table public.profiles drop constraint if exists profiles_display_name_len;
+alter table public.profiles add constraint profiles_display_name_len
+  check (display_name is null or char_length(display_name) <= 50);
+-- Avatar: a Storage path inside the user's own folder, e.g. '<uuid>/avatar.jpg'.
+alter table public.profiles drop constraint if exists profiles_avatar_path_format;
+alter table public.profiles add constraint profiles_avatar_path_format
+  check (avatar_path is null or (avatar_path ~ '^[0-9a-f-]{36}/[A-Za-z0-9._-]{1,100}$' and avatar_path like id::text || '/%'));
+
 -- New sign-up: create the profile. Username comes from sign-up metadata;
 -- if missing, taken or invalid, it is built from the email prefix + random digits.
+-- Two sign-ups racing for the same name: the loser gets a fallback name instead of a failed sign-up.
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -23,36 +33,44 @@ security definer
 set search_path = ''
 as $$
 declare
-  wanted text := lower(coalesce(new.raw_user_meta_data ->> 'username', ''));
+  wanted text := lower(btrim(coalesce(new.raw_user_meta_data ->> 'username', '')));
   base   text;
   candidate text;
   tries  int := 0;
 begin
-  if wanted ~ '^[a-z0-9_]{3,20}$'
-     and not exists (select 1 from public.profiles where lower(username) = wanted) then
-    candidate := wanted;
-  else
-    base := left(regexp_replace(lower(split_part(coalesce(new.email, ''), '@', 1)), '[^a-z0-9_]', '', 'g'), 14);
-    if length(base) < 3 then base := 'user' || base; end if;
-    loop
-      candidate := base || lpad((floor(random() * 1000000))::int::text, 6, '0');
-      exit when not exists (select 1 from public.profiles where lower(username) = candidate);
-      tries := tries + 1;
-      if tries > 20 then raise exception 'could not pick a free username'; end if;
-    end loop;
-  end if;
-
-  insert into public.profiles (id, username, display_name)
-  values (new.id, candidate, nullif(new.raw_user_meta_data ->> 'display_name', ''))
-  on conflict (id) do nothing;
-  return new;
+  base := left(regexp_replace(lower(split_part(coalesce(new.email, ''), '@', 1)), '[^a-z0-9_]', '', 'g'), 14);
+  if length(base) < 3 then base := 'user' || base; end if;
+  candidate := case when wanted ~ '^[a-z0-9_]{3,20}$' then wanted end;
+  loop
+    if candidate is not null and not exists (select 1 from public.profiles where lower(username) = candidate) then
+      begin
+        insert into public.profiles (id, username, display_name)
+        values (new.id, candidate, left(nullif(btrim(new.raw_user_meta_data ->> 'display_name'), ''), 50))
+        on conflict (id) do nothing;
+        return new;
+      exception when unique_violation then
+        null;  -- taken in the meantime: try a fallback name
+      end;
+    end if;
+    tries := tries + 1;
+    if tries > 30 then raise exception 'could not pick a free username'; end if;
+    candidate := base || lpad((floor(random() * 1000000))::int::text, 6, '0');
+  end loop;
 end;
 $$;
+-- A trigger function, never called through the API.
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
 
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
-  after insert on auth.users
-  for each row execute function public.handle_new_user();
+-- Create the trigger only once: on Supabase the SQL editor's role may not own auth.users,
+-- so dropping and recreating it on a second run could fail with "must be owner".
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'on_auth_user_created' and tgrelid = 'auth.users'::regclass) then
+    create trigger on_auth_user_created
+      after insert on auth.users
+      for each row execute function public.handle_new_user();
+  end if;
+end $$;
 
 alter table public.profiles enable row level security;
 
@@ -66,9 +84,11 @@ create policy "profiles: owner updates" on public.profiles
   using (id = auth.uid()) with check (id = auth.uid());
 -- No insert/delete policy: the trigger creates the row, deleting the auth user removes it.
 
--- Owner may edit only these columns (id and created_at stay fixed).
+-- Supabase gives anon and authenticated ALL on new public tables by default: take back what is not needed.
+-- (TRUNCATE ignores RLS, so it must never stay granted.) Owner may edit only these columns.
+revoke all on public.profiles from anon;
+revoke all on public.profiles from authenticated;
 grant select on public.profiles to authenticated;
-revoke insert, update, delete on public.profiles from authenticated;
 grant update (username, display_name, avatar_path) on public.profiles to authenticated;
 
 -- ---------- items ----------
@@ -101,6 +121,8 @@ begin
 end;
 $$;
 
+revoke execute on function public.items_touch() from public, anon, authenticated;
+
 drop trigger if exists items_touch on public.items;
 create trigger items_touch
   before insert or update on public.items
@@ -126,5 +148,7 @@ drop policy if exists "items: owner deletes" on public.items;
 create policy "items: owner deletes" on public.items
   for delete to authenticated using (owner = auth.uid());
 
+revoke all on public.items from anon;
+revoke all on public.items from authenticated;
 grant select, insert, update, delete on public.items to authenticated;
--- Nothing is granted to anon.
+-- anon gets nothing: every table above is revoked from it explicitly.

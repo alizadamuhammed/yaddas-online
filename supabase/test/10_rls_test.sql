@@ -93,6 +93,35 @@ do $$ begin
     raise exception 'FAIL: profile id changed';
   exception when insufficient_privilege then null;
   end;
+  -- profile column limits
+  begin
+    update public.profiles set display_name = repeat('x', 51) where id = auth.uid();
+    raise exception 'FAIL: 51-char display_name accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.profiles set avatar_path = 'javascript:alert(1)' where id = auth.uid();
+    raise exception 'FAIL: bad avatar_path accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.profiles set avatar_path = 'aaaaaaaa-0000-0000-0000-000000000001/a.jpg' where id = auth.uid();
+    raise exception 'FAIL: avatar in a foreign folder accepted';
+  exception when check_violation then null;
+  end;
+  update public.profiles set avatar_path = auth.uid()::text || '/avatar.jpg', display_name = repeat('ə', 50) where id = auth.uid();
+  -- no truncate (it would skip RLS)
+  begin
+    truncate public.items;
+    raise exception 'FAIL: authenticated truncated items';
+  exception when insufficient_privilege then null;
+  end;
+  -- trigger functions are not callable
+  begin
+    perform public.items_touch();
+    raise exception 'FAIL: items_touch callable';
+  exception when insufficient_privilege or feature_not_supported then null;
+  end;
   -- no insert/delete on profiles
   begin
     delete from public.profiles where id = auth.uid();
@@ -132,6 +161,16 @@ do $$ begin
   begin
     perform 1 from public.profiles;
     raise exception 'FAIL: anon read profiles';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    truncate public.items;
+    raise exception 'FAIL: anon truncated items';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.items (owner, id, type, data) values ('aaaaaaaa-0000-0000-0000-000000000001', 'x', 'fact', '{}');
+    raise exception 'FAIL: anon inserted';
   exception when insufficient_privilege then null;
   end;
 end $$;
