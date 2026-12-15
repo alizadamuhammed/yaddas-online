@@ -115,7 +115,9 @@ async function cloudPush(uid, stale) {
   const todo = pendingItems();
   for (let i = 0; i < todo.length; i += CLOUD_BATCH) {
     const batch = todo.slice(i, i + CLOUD_BATCH).map(it => ({ it, updated: it.updated || 0, data: JSON.parse(JSON.stringify(it)) }));
-    const rows = batch.map(b => ({ owner: uid, id: b.data.id, type: b.data.type, data: b.data, updated: b.updated, deleted: !!b.data.deleted }));
+    // visibility goes along (the server derives it from data.visibility anyway: 005_sharing.sql).
+    const rows = batch.map(b => ({ owner: uid, id: b.data.id, type: b.data.type, data: b.data, updated: b.updated, deleted: !!b.data.deleted,
+      visibility: b.data.deleted ? 'private' : visOf(b.data) }));
     const { error } = await sb.from('items').upsert(rows, { onConflict: 'owner,id' });
     if (error) throw error;
     if (stale()) return;

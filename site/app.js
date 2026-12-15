@@ -30,6 +30,27 @@ function touch(it, patch) {
   Object.assign(it, patch, { updated: Date.now() });
 }
 
+// Stage 5: who may see a record (data.visibility; only with an online account, see feed.js
+// and supabase/005_sharing.sql). Missing means private.
+const VIS_LABEL = { private: '🔒 Yalnız mən', friends: '👥 Dostlar', public: '🌍 Hamı' };
+const SHAREABLE = ['fact', 'quote', 'question'];
+const visOf = it => (SHAREABLE.includes(it?.type) && ['friends', 'public'].includes(it?.visibility) ? it.visibility : 'private');
+const sharingOn = () => typeof account !== 'undefined' && !!account.user && scopeUid === account.user.id;
+// The "Kim görə bilər" field of a form: shown only with an account, filled from the record.
+function fillVisField(root, it, type) {
+  const box = root.querySelector('[data-vis]');
+  if (!box) return;
+  box.hidden = !(sharingOn() && SHAREABLE.includes(type));
+  const sel = box.tagName === 'SELECT' ? box : box.querySelector('select');
+  sel.value = visOf(it ? { ...it, type } : null);
+}
+// What the form adds to the record: nothing when the field is hidden (the record keeps its value).
+function readVisField(root) {
+  const box = root.querySelector('[data-vis]');
+  if (!box || box.hidden) return {};
+  return { visibility: (box.tagName === 'SELECT' ? box : box.querySelector('select')).value };
+}
+
 // Record kinds: fact, quote (material), question (NHN or Xəmsə), draft, book, session (a review in the archive).
 const TYPES = ['fact', 'quote', 'question', 'draft', 'book', 'session'];
 
@@ -363,6 +384,7 @@ function renderItem(it, words = [], { inDialog = false, mode = 'list' } = {}) {
   if (link) badges.push(link);
   if (it.type === 'quote' && it.used) badges.push(el('span', { className: 'badge-used', textContent: '✓ sualda istifadə olunub' }));
   if (it.learn && isCard(it)) badges.push(el('span', { className: 'badge-learn', textContent: '↻ təkrarlanmalı' }));
+  if (sharingOn() && visOf(it) !== 'private') badges.push(el('span', { className: 'badge-vis', textContent: VIS_LABEL[visOf(it)] }));
   for (const b of badges) metaEl.append(metaEl.childNodes.length ? ' · ' : '', b);
   if (metaEl.childNodes.length) li.append(metaEl);
 
@@ -460,6 +482,7 @@ function openEditor(it = null, prefill = null) {
   form.note.value = it?.note ?? '';
   form.used.checked = !!it?.used;
   form.star.checked = it ? !!it.star : state.star;
+  fillVisField(form, it, type);
   $('#prefill-note').hidden = !(!it && pre?.auto && pre.source);
   $('#from-book').hidden = !(!it && pre?.bookId);
   if (!it && pre?.bookId) $('#from-book').textContent = `📖 Kitabdan: ${pre.source}${type === 'quote' ? ', səh. ' + pre.page : ''}`;
@@ -521,6 +544,7 @@ function submitEditor() {
     star: form.star.checked,
     images: draftImages,
     link: form.link.value.trim(),
+    ...readVisField(form),
   };
   if (draftBook) Object.assign(data, draftBook);
   if (type === 'fact') data.answer = form.answer.value.trim();
@@ -658,6 +682,7 @@ function renderView() {
   $('#view-body').replaceChildren(renderItem(it, [], { mode: 'view' }));
   $('#view-star').textContent = it.star ? '★ Vacibdir' : '☆ Vacib et';
   $('#view-star').classList.toggle('on', !!it.star);
+  fillVisField($('.view-actions'), it, it.type);
   const rel = relatedTo(it, 3);
   $('#view-related').hidden = !rel.length;
   $('#view-related-list').replaceChildren(...rel.map(r => renderItem(r, [], { mode: 'related' })));
@@ -666,6 +691,13 @@ $('#view-close').addEventListener('click', () => viewDialog.close());
 viewDialog.addEventListener('click', e => { if (e.target === viewDialog) viewDialog.close(); });  // tap outside
 $('#view-edit').addEventListener('click', () => { const it = byId(viewingId); viewDialog.close(); if (it) openEditor(it); });
 $('#view-star').addEventListener('click', () => { const it = byId(viewingId); if (!it) return; touch(it, { star: !it.star }); changed(); renderView(); });
+$('#view-vis').addEventListener('change', e => {
+  const it = byId(viewingId);
+  if (!it) return;
+  touch(it, { visibility: e.target.value });
+  changed();
+  renderView();
+});
 $('#view-img').addEventListener('change', async e => {
   const files = [...e.target.files];
   e.target.value = '';

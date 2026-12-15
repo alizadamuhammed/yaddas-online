@@ -125,6 +125,7 @@
         <button class="menu-item" data-go="tags"><span class="mi">#</span><span>Teqləri idarə et</span></button>
         <label class="menu-item filebtn" id="pack-label"><span class="mi">📦</span><span>Kart paketini aç (seçərək əlavə et)</span>
           <input type="file" id="file-pack" accept="application/json,.json" hidden></label>
+        <button class="menu-item" id="btn-feed" hidden><span class="mi">🌐</span><span>Lent</span><span class="badge soft" id="count-feed"></span></button>
         <button class="menu-item" id="btn-social" hidden><span class="mi">👥</span><span>Dostlar</span><span class="badge soft" id="count-social"></span></button>
         <button class="menu-item" id="btn-friends"><span class="mi">👥</span><span id="btn-friends-label">Dostların qeydləri</span><span class="badge soft" id="count-friends"></span></button>
         <button class="menu-item" id="btn-account-menu"><span class="mi">👤</span><span>Hesab</span><span class="count" id="account-name"></span></button>
@@ -186,6 +187,13 @@
         </label>
       </div>
       <label class="check"><input name="star" type="checkbox"> ★ Vacib (ulduzlu)</label>
+      <label class="vis-field" data-vis hidden>Kim görə bilər
+        <select name="visibility">
+          <option value="private">🔒 Yalnız mən</option>
+          <option value="friends">👥 Dostlar</option>
+          <option value="public">🌍 Hamı</option>
+        </select>
+      </label>
       <label class="check" data-only="quote"><input name="used" type="checkbox"> Bu material sualda istifadə olunub</label>
       <div id="related" class="related" hidden><b>Əlaqəli qeydlər</b><div id="related-list"></div></div>
       <menu>
@@ -237,6 +245,13 @@
         <label>Harada oynanılıb <input name="venue" type="text" autocomplete="off" placeholder="turnir, tarix"></label>
       </div>
       <label class="check"><input name="star" type="checkbox"> ★ Vacib (ulduzlu)</label>
+      <label class="vis-field" data-vis hidden>Kim görə bilər
+        <select name="visibility">
+          <option value="private">🔒 Yalnız mən</option>
+          <option value="friends">👥 Dostlar</option>
+          <option value="public">🌍 Hamı</option>
+        </select>
+      </label>
       <div id="q-related" class="related" hidden><b>Əlaqəli qeydlər</b><div id="q-related-list"></div></div>
       <menu>
         <button type="button" id="btn-q-delete" class="danger" hidden>Sil</button>
@@ -323,6 +338,11 @@
       <ul class="list" id="view-body"></ul>
       <div class="view-actions">
         <button type="button" id="view-star" class="chip"></button>
+        <select id="view-vis" class="chip" data-vis hidden aria-label="Kim görə bilər" title="Kim görə bilər">
+          <option value="private">🔒 Yalnız mən</option>
+          <option value="friends">👥 Dostlar</option>
+          <option value="public">🌍 Hamı</option>
+        </select>
         <label class="filebtn chip" id="view-img-label">🖼 Şəkil əlavə et
           <input type="file" id="view-img" accept="image/*" multiple hidden>
         </label>
@@ -464,6 +484,30 @@
     </div>
   </dialog>
 
+  <!-- Shared records of friends and everyone (stage 5) -->
+  <dialog id="feed-dialog">
+    <div class="view-head pick-head">
+      <div class="pick-title"><b>🌐 Lent</b></div>
+      <span class="spacer"></span>
+      <button type="button" id="feed-refresh" class="icon-btn" aria-label="Yenilə" title="Yenilə">↻</button>
+      <button type="button" id="feed-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
+    </div>
+    <div class="pick-tools">
+      <button type="button" class="chip" data-fscope="friends">👥 Dostlar</button>
+      <button type="button" class="chip" data-fscope="public">🌍 Hamı</button>
+      <button type="button" class="chip" data-ftype2="all">Hamısı</button>
+      <button type="button" class="chip" data-ftype2="fact">Faktlar</button>
+      <button type="button" class="chip" data-ftype2="quote">Materiallar</button>
+      <button type="button" class="chip" data-ftype2="question">Suallar</button>
+    </div>
+    <div class="view-main" id="feed-main">
+      <input type="search" id="feed-q" placeholder="Lentdə axtar…" autocomplete="off">
+      <p id="feed-msg" class="msg" role="status"></p>
+      <div id="feed-list" class="feed-list"></div>
+      <button type="button" id="feed-more" hidden>Daha çox</button>
+    </div>
+  </dialog>
+
   <!-- Friends with an online account (stage 4) -->
   <dialog id="social-dialog">
     <div class="view-head pick-head">
@@ -600,6 +644,7 @@
   <script src="cloud.js"></script>
   <script src="profile.js"></script>
   <script src="social.js"></script>
+  <script src="feed.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

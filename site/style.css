@@ -661,3 +661,16 @@ button.profile-card { width: 100%; background: var(--card); }
 .social-row .acts button { font-size: .85rem; padding: 6px 10px; }
 .social-old { margin-top: 12px; }
 .menu-item.secondary { opacity: .75; font-size: .92rem; }
+
+/* Sharing and the feed (stage 5) */
+.vis-field select { width: auto; }
+.badge-vis { color: var(--accent); white-space: nowrap; }
+#view-vis { width: auto; }
+.feed-list { display: grid; gap: 10px; }
+.feed-author { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.feed-author .profile-card { flex: 1; min-width: 0; }
+.feed-card .profile-card .pc-name { font-size: .95rem; }
+#feed-main { display: grid; gap: 10px; align-content: start; }
+#feed-more { justify-self: center; }
+#feed-dialog { display: none; width: min(760px, 100%); padding: 0; }
+#feed-dialog[open] { display: flex; flex-direction: column; max-height: 94vh; height: 94vh; }

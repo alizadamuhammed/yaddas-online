@@ -29,6 +29,7 @@ function openQEditor(it = null, prefill = null) {
   refreshTagPick(qForm.tags);
   qForm.status.value = v.status || 'idea';
   qForm.star.checked = !!v.star;
+  fillVisField(qForm, it, 'question');
   $('#btn-q-delete').hidden = !it;
   $('#q-copy-msg').textContent = '';
   $('#q-from').hidden = !(qFrom?.fromQuote || qFrom?.fromDraft);
@@ -49,6 +50,7 @@ function readQForm() {
     status: qForm.status.value,
     venue: qForm.venue.value.trim(),
     star: qForm.star.checked,
+    ...readVisField(qForm),
   };
   if (qtype === 'nhn') {
     Object.assign(data, {

@@ -69,6 +69,12 @@ function fakeSupabase(opts = {}) {
   });
   // Each user's profiles row, made on first use (the sign-up trigger in the real database).
   const profileOf = u => (u.profile ??= { id: u.id, username: u.profileName || u.username, display_name: null, avatar_path: null, updated_at: '2026-12-15T00:00:00.000Z' });
+  // Like the items policies of 001 and 005: own rows; others' shared, not deleted ones.
+  const friendsWith = (a, b) => state.friendships.some(f => f.status === 'accepted' && ((f.requester === a && f.addressee === b) || (f.requester === b && f.addressee === a)));
+  const canRead = (uid, r) => r.owner === uid || (!r.deleted && (r.visibility === 'public' || (r.visibility === 'friends' && friendsWith(uid, r.owner))));
+  // Distinct, increasing timestamps (like now() in separate transactions).
+  let lastStamp = 0;
+  const stamp = () => { lastStamp = Math.max(Date.now(), lastStamp + 1); return new Date(lastStamp).toISOString(); };
   const byToken = auth => [...state.users.entries()].find(([, u]) => auth === 'Bearer fake-access-' + u.id);
 
   async function handler(route) {
@@ -193,11 +199,14 @@ function fakeSupabase(opts = {}) {
         if (state.pullDelay) await new Promise(r => setTimeout(r, state.pullDelay));
         const q = url.searchParams;
         const val = (k, op) => { const v = q.get(k); return v && v.startsWith(op + '.') ? v.slice(op.length + 1) : null; };
-        let rows = [...state.rows.values()].filter(r => r.owner === uid);   // RLS
-        if (q.get('owner')) rows = rows.filter(r => r.owner === val('owner', 'eq'));
+        let rows = [...state.rows.values()].filter(r => canRead(uid, r));   // RLS (001 + 005)
+        rows = filterRows(rows, q, ['owner', 'deleted', 'visibility', 'type']);
         if (val('server_seq', 'gt') != null) rows = rows.filter(r => r.server_seq > +val('server_seq', 'gt'));
         if (val('server_updated', 'gte') != null) rows = rows.filter(r => Date.parse(r.server_updated) >= Date.parse(val('server_updated', 'gte')));
-        rows.sort((a, b) => a.server_seq - b.server_seq);
+        if (val('shared_at', 'lt') != null) rows = rows.filter(r => r.shared_at && r.shared_at < val('shared_at', 'lt'));
+        if (val('shared_at', 'gt') != null) rows = rows.filter(r => r.shared_at && r.shared_at > val('shared_at', 'gt'));
+        if (q.get('order') === 'shared_at.desc') rows.sort((a, b) => (a.shared_at < b.shared_at ? 1 : -1));
+        else rows.sort((a, b) => a.server_seq - b.server_seq);
         if (q.get('limit')) rows = rows.slice(0, +q.get('limit'));
         const cols = (q.get('select') || '*').split(',');
         return json(route, 200, rows.map(r => cols[0] === '*' ? r : Object.fromEntries(cols.map(c => [c, r[c]]))));
@@ -212,8 +221,12 @@ function fakeSupabase(opts = {}) {
           const key = uid + '|' + r.id;
           const old = state.rows.get(key);
           if (old && r.updated < old.updated) continue;   // the trigger keeps the newer copy
+          // 005_sharing.sql: the column follows data.visibility; shared_at marks the moment it was shared.
+          const want = r.data?.visibility;
+          const visibility = ['fact', 'quote', 'question'].includes(r.type) && !r.deleted && ['friends', 'public'].includes(want) ? want : 'private';
+          const shared_at = visibility === 'private' ? null : (old && old.visibility !== 'private' && old.shared_at) ? old.shared_at : stamp();
           state.rows.set(key, { owner: uid, id: r.id, type: r.type, data: r.data, updated: r.updated, deleted: !!r.deleted,
-            visibility: old?.visibility || 'private', server_updated: new Date().toISOString(), server_seq: ++state.seq });
+            visibility, shared_at, server_updated: new Date().toISOString(), server_seq: ++state.seq });
         }
         return route.fulfill({ status: 201, headers: cors });
       }
@@ -230,7 +243,10 @@ function fakeSupabase(opts = {}) {
       const name = decodeURIComponent(p.replace(/^\/storage\/v1\/object\/(authenticated\/)?/, ''));   // <bucket>/<uid>/...
       const [bucket, folder] = name.split('/');
       const uid = hit[1].id;
-      const allowed = bucket === 'images' ? folder === uid : bucket === 'avatars' ? name === `avatars/${uid}/avatar.jpg` : false;
+      // 005: a picture of a record the reader may read (GET only).
+      const shared = req.method() === 'GET' && bucket === 'images' && [...state.rows.values()].some(r => r.owner === folder && r.owner !== uid &&
+        canRead(uid, r) && (r.data?.images || []).includes(name.split('/').slice(2).join('/')));
+      const allowed = shared || (bucket === 'images' ? folder === uid : bucket === 'avatars' ? name === `avatars/${uid}/avatar.jpg` : false);
       if (!allowed) return err(route, 403, 'Unauthorized', 'new row violates row-level security policy');
       if (state.noBucket || (bucket === 'avatars' && state.noAvatarBucket)) return json(route, 400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' });
       if (req.method() === 'POST') {

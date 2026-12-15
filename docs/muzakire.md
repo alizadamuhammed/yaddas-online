@@ -428,3 +428,66 @@ Hesabsız qeydləri hesaba köçürəndə "GitHub da hesaba keçsin?" sualına *
 Köçürülən qeydlər o repodan **silinmir**, sadəcə bu cihazda hesabsız rejimdə gizlədilir.
 Ona görə **başqa cihazda (və ya köhnə tətbiqdə) eyni repo hesabsız qoşulubsa, bu qeydlər orada görünməyə davam edəcək**.
 Bu, itki deyil, təkrardır. Qeydlərin yalnız hesabda olmasını istəyirsinizsə, o biri cihazda da hesaba daxil olun və köçürün, ya da "Bəli" seçin.
+
+## 2026-12-15 · Usta · Mərhələ 5 (Paylaşma)
+
+### Server: `supabase/005_sharing.sql`
+- **`visibility` sütunu `data.visibility`-dən trigger ilə törənir** (`items_share`). Klient sütunu da göndərir, amma qərar `data`-dadır.
+  - Səbəb: sütun ilə qeyd heç vaxt fərqli ola bilməz. Seçim qeydlə birlikdə başqa cihazlara və GitHub-a gedir. Yalnız sütunu dəyişməklə qeydi paylaşmaq olmur (test var).
+  - Yalnız `fact`, `quote`, `question` paylaşıla bilər. Qaralama, kitab və təkrar sessiyası həmişə `private` qalır. Silinmiş qeyd də `private` olur.
+- **`shared_at`**: `private`-dən `friends` və ya `public`-ə keçəndə trigger `now()` qoyur.
+  - Redaktə qeydi lentdə yuxarı qaldırmır.
+  - Klientin göndərdiyi `shared_at` nəzərə alınmır (test var).
+  - Lent bu sahəyə görə sıralanır və səhifələnir (`lt`).
+- **Oxuma policy-ləri:**
+  - `public and not deleted`: daxil olmuş hər kəs oxuya bilər;
+  - `friends and not deleted and are_friends(owner, auth.uid())`: yalnız dostlar.
+  - Yazma 001-dəki kimi yalnız sahibə aiddir. anon heç nə görmür.
+- **Şəkillər:** `can_read_shared_image(name)`, **security invoker**.
+  - Yol `<uuid>/images/<fayl>` olmalıdır, `books/` heç vaxt paylaşılmır.
+  - Axtarış oxuyanın **öz RLS-i ilə** gedir: həmin sahibin `data->'images'`-də bu yolu saxlayan, oxuyanın görə bildiyi qeyd olmalıdır.
+  - Definer yox, invoker seçdim: funksiya oxuyanın görə biləcəyindən artığını heç vaxt göstərə bilməz.
+  - Qovluq qeydin sahibi ilə eyni olmalıdır. Ona görə C öz qeydində A-nın yolunu yazsa da, A-nın faylını aça bilmir (test var).
+  - İndeks: GIN `(data->'images')`, partial (paylaşılan və silinməmiş qeydlər).
+- **Lent indeksləri:** `(shared_at desc)` və `(owner, shared_at desc)`, ikisi də partial.
+  RPC və view lazım olmadı: PostgREST sorğusu ilə RLS kifayətdir.
+- **Test** (`test/60_sharing_test.sql`). Yoxlananlar:
+  - dost görür; kənar yalnız public-i görür; private-i heç kim görmür;
+  - B A-nın qeydini dəyişə, silə, upsert edə bilmir, A-nın adından yaza bilmir;
+  - kitab və silinmiş qeyd paylaşılmır;
+  - dostluq bitəndən sonra friends qeydi və onun şəkli itir;
+  - storage: icazəsiz şəkil, kitab, saxta yol və anon;
+  - `shared_at` saxtalaşdırıla bilmir.
+- **Neqativ yoxlama:**
+  - `are_friends` policy-dən silinəndə test yıxılır;
+  - funksiya `security definer` ediləndə yıxılır: C friends şəklini görür;
+  - `shared_at` qorunması silinəndə yıxılır.
+
+### Klient
+- **Redaktorda** (fakt, material, sual) "Kim görə bilər" seçimi var: 🔒 Yalnız mən (standart), 👥 Dostlar, 🌍 Hamı.
+  Baxış pəncərəsində də chip-select var.
+  - Hesab yoxdursa, sahə gizlənir və qeydin dəyəri dəyişmir.
+  - Siyahıda paylaşılan qeydin yanında "👥 Dostlar" və ya "🌍 Hamı" nişanı görünür.
+- **Sinxron:** `cloudPush` `visibility` sütununu `data` ilə birlikdə göndərir.
+- **`site/feed.js`: "🌐 Lent"** (menyuda, yalnız hesabla).
+  - "👥 Dostlar": dostların friends və public qeydləri. "🌍 Hamı": hamının public qeydləri.
+  - Tip süzgəci var. Axtarış hərfləri qatlayaraq (`fold`) yüklənmiş qeydlərdə gedir.
+  - 30-luq səhifələr və "Daha çox" düyməsi.
+  - Müəllifin `profileCard`-ı göstərilir. Şəkillər Storage-dən gəlir.
+  - **"Yeni"**: lent son dəfə açılandan sonra paylaşılanlar (`<hesab>.feed-seen`, ən yeni `shared_at`).
+  - Menyudakı nişan: "N yeni" (serverdə sayılır, ən çox 99+). 5 dəqiqədən bir və hesab dəyişəndə yenilənir.
+  - **"➕ Mənə əlavə et"**: qeydin şəxsi surəti. Şəkillər mənim fayllarıma köçürülür, müəllif qeydi silsə də qalır.
+    `copiedFrom: { owner, username, id }` saxlanır, sonra düymə "✓ Məndə var" olur.
+- **Testlər** (`tests/sharing.test.js`, 3 test, saxta PostgREST 005 qaydaları ilə). Yoxlananlar:
+  - hesabsız sahə gizlidir;
+  - üç səviyyə serverə düzgün gedir;
+  - dost B: nişan, iki qeyd, "Yeni", müəllif kartı, şəkil, süzgəclər, kopya şəkli ilə və öz Storage qovluğuna;
+  - kənar C: yalnız public, friends şəkli ona verilmir;
+  - A paylaşmanı geri alır və silir, B artıq heç nə görmür, öz surəti qalır;
+  - yeni paylaşım nişanı; sual redaktoru; 005 yoxdursa xəta mətni;
+  - 35 qeyd ilə səhifələmə.
+
+### Edilmədi (qərar)
+- **Teqə görə toplu seçim** edilmədi. Səbəb: hər qeyd tək-tək açılmalıdır, toplu "hamıya aç" səhvən çox şey açmaq riski daşıyır.
+  Lazım olsa, sonra "Teqləri idarə et" pəncərəsinə təsdiqlə əlavə etmək olar.
+- **Lentdə serverdə axtarış** edilmədi, yalnız yüklənmiş səhifələrdə axtarılır. Sadə və kifayətdir; böyüsə `pg_trgm` + RPC.
