@@ -6,7 +6,7 @@
 
 const PDFJS_ROOT = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/';
 const PDFJS_BUILD = PDFJS_ROOT + 'legacy/build/'; // the legacy build also runs on older phones
-const BOOKPOS_KEY = 'yaddas-online.bookpos';
+const bookPosKey = () => scopePrefix(scopeUid) + 'bookpos';   // per account, like the notes
 let pdfjsLib = null;
 
 async function loadPdfjs() {
@@ -36,11 +36,11 @@ const books = () => live().filter(i => i.type === 'book').sort((a, b) => (b.open
 const bookLabel = b => [b.author, b.title].filter(Boolean).join(' — ');
 
 // Last page read, per book, on this device (saved to the record when the reader closes).
-const bookPos = () => JSON.parse(localStorage.getItem(BOOKPOS_KEY) || '{}');
+const bookPos = () => { try { return JSON.parse(localStorage.getItem(bookPosKey()) || '{}'); } catch { return {}; } };
 function saveBookPos(id, page) {
   const pos = bookPos();
   pos[id] = page;
-  localStorage.setItem(BOOKPOS_KEY, JSON.stringify(pos));
+  lsSet(bookPosKey(), JSON.stringify(pos));
 }
 
 async function getBookBlob(book, onStatus) {

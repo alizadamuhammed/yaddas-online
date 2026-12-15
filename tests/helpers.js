@@ -99,6 +99,7 @@ function fakeSupabase(opts = {}) {
       if (!hit) return err(route, 401, 'PGRST301', 'JWT expired');
       const uid = hit[1].id;
       if (req.method() === 'GET') {
+        if (state.pullDelay) await new Promise(r => setTimeout(r, state.pullDelay));
         const q = url.searchParams;
         const val = (k, op) => { const v = q.get(k); return v && v.startsWith(op + '.') ? v.slice(op.length + 1) : null; };
         let rows = [...state.rows.values()].filter(r => r.owner === uid);   // RLS
@@ -146,4 +147,97 @@ function fakeSupabase(opts = {}) {
   return { state, handler };
 }
 
-module.exports = { startServer, fakeSupabase, SUPA, SITE };
+const user = (email, username, password = 'secret1') => ({ [email]: { id: crypto.randomUUID(), password, confirmed: true, username } });
+
+async function device(browser, srv, supa, { github } = {}) {
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const d = { ctx, page, errors: [], dialogs: [], answer: true, answers: [] };   // answers: one per confirm, then `answer`
+  page.on('pageerror', e => d.errors.push('pageerror: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) d.errors.push('console: ' + m.text()); });
+  page.on('dialog', dl => {
+    d.dialogs.push(dl.message());
+    const yes = dl.type() !== 'confirm' || (d.answers.length ? d.answers.shift() : d.answer);
+    yes ? dl.accept() : dl.dismiss();
+  });
+  await page.route('**/config.js', async route => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: (await res.text()).replace("SUPABASE_ANON_KEY = ''", "SUPABASE_ANON_KEY = 'test-anon-key'") });
+  });
+  await page.route(SUPA + '/**', supa.handler);
+  if (github) await page.route('https://api.github.com/**', github.handler);
+  await page.goto(srv.base);
+  await page.waitForSelector('#home');
+  return d;
+}
+
+async function signIn(page, email, password = 'secret1') {
+  await page.click('#btn-menu');
+  await page.click('#btn-account-menu');
+  await page.waitForSelector('#account-dialog[open]');
+  if (await page.locator('#acc-signout').isVisible()) throw new Error('already signed in');
+  await page.fill('#account-form [name=email]', email);
+  await page.fill('#account-form [name=password]', password);
+  await page.click('#acc-submit');
+  await page.locator('#btn-account').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => itemsLoaded && scopeUid === account.user?.id);
+  await page.click('#acc-close');
+}
+
+async function signOut(page) {
+  await page.click('#btn-account');
+  await page.click('#acc-signout');
+  await page.locator('#btn-account').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => itemsLoaded && scopeUid === null);
+}
+
+// Add a note through the app's own code path (same as the editor's save).
+const addNote = (page, text, extra = {}) => page.evaluate(([text, extra]) => {
+  const now = Date.now();
+  items.push({ id: newId(), type: 'fact', text, answer: '', tags: [], source: '', note: '', link: '', star: false, images: [], created: now, updated: now, ...extra });
+  changed();
+}, [text, extra]);
+const texts = page => page.evaluate(() => live().filter(i => i.type === 'fact').map(i => i.text).sort());
+const syncNow = page => page.click('#btn-sync');
+const pillOk = page => page.locator('#btn-sync[data-state=ok]').waitFor({ timeout: 10000 });
+const serverTexts = (supa, uid) => [...supa.state.rows.values()].filter(r => r.owner === uid && !r.deleted).map(r => r.data.text).sort();
+const uidOf = (supa, email) => supa.state.users.get(email).id;
+
+
+// Fake GitHub contents API for one private repo: data.json and files.
+function fakeGithub() {
+  const gh = { sha: null, data: null, files: new Map(), handler: async route => {
+    const req = route.request(), url = new URL(req.url());
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Content-Type': 'application/json' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (url.pathname.endsWith('/contents/data.json') && req.method() === 'GET') {
+      if (!gh.data) return route.fulfill({ status: 404, headers, body: '{}' });
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ sha: gh.sha, encoding: 'base64', content: Buffer.from(gh.data).toString('base64') }) });
+    }
+    if (url.pathname.endsWith('/contents/data.json') && req.method() === 'PUT') {
+      const b = JSON.parse(req.postData());
+      gh.data = Buffer.from(b.content, 'base64').toString('utf8'); gh.sha = 'sha' + Date.now();
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ content: { sha: gh.sha } }) });
+    }
+    if (/\/contents\//.test(url.pathname) && req.method() === 'PUT') {
+      gh.files.set(url.pathname.replace(/^.*\/contents\//, ''), 1);
+      return route.fulfill({ status: 201, headers, body: JSON.stringify({ content: {} }) });
+    }
+    if (/\/repos\/[^/]+\/[^/]+$/.test(url.pathname)) return route.fulfill({ status: 200, headers, body: JSON.stringify({ private: true, permissions: { push: true } }) });
+    return route.fulfill({ status: 404, headers, body: '{}' });
+  } };
+  gh.items = () => (gh.data ? JSON.parse(gh.data).items : []);
+  return gh;
+}
+
+// Connect GitHub sync through the settings window.
+async function connectGithub(page, repo = 'someone/yaddas-data') {
+  await page.click('#btn-menu');
+  await page.click('#btn-settings');
+  await page.fill('#sync-form [name=repo]', repo);
+  await page.fill('#sync-form [name=token]', 'github_pat_fake');
+  await page.click('#btn-sync-save');
+}
+
+module.exports = { startServer, fakeSupabase, SUPA, SITE, user, device, signIn, signOut, addNote, texts, syncNow, pillOk, serverTexts, uidOf, fakeGithub, connectGithub };
+

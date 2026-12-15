@@ -54,6 +54,11 @@ for (const id of ['filter-sheet', 'menu-sheet', 'random-dialog', 'session-dialog
 const topEl = document.querySelector('.top');
 new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', topEl.offsetHeight + 'px')).observe(topEl);
 
-render();
-setSyncStatus(syncCfg ? 'busy' : 'off');
-if (syncCfg) runSync();
+// Every script has registered its part: read the notes, then show them.
+startData();
+$('#store-warn button').addEventListener('click', () => { saveLocal(); if (typeof saveCloud === 'function') saveCloud(); });
+dataReady.then(() => {
+  render();
+  setSyncStatus(syncCfg ? 'busy' : 'off');
+  if (syncCfg) runSync();
+});

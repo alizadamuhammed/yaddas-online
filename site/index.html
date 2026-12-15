@@ -24,6 +24,8 @@
     </div>
   </header>
 
+  <div id="store-warn" class="store-warn" role="alert" hidden><span></span> <button type="button">Yenidən yaz</button></div>
+
   <main>
     <section id="home" hidden></section>
 
@@ -526,6 +528,7 @@
         <p><span class="muted">İstifadəçi adı:</span> <b id="acc-username"></b></p>
         <p><span class="muted">Email:</span> <span id="acc-email"></span></p>
         <p id="acc-name-note" class="hint"></p>
+        <button type="button" id="acc-move" hidden></button>
       </div>
       <p id="acc-msg" class="msg" role="status"></p>
       <menu>
@@ -538,6 +541,7 @@
   </dialog>
 
   <script src="config.js"></script>
+  <script src="store.js"></script>
   <script src="app.js"></script>
   <script src="images.js"></script>
   <script src="sync.js"></script>

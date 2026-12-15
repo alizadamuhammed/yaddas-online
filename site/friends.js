@@ -4,12 +4,19 @@
 // read their facts, materials and questions, and copy any of them to your own notes.
 // Friends' tokens stay on this device (localStorage) and go only to api.github.com.
 
-const FRIENDS_KEY = 'yaddas-online.friends';
-let friends = JSON.parse(localStorage.getItem(FRIENDS_KEY) || '[]'); // [{ name, repo, token, seen }]
+// Per account, like the notes (friends' tokens must not stay visible to the next account).
+let FRIENDS_KEY = scopePrefix(scopeUid) + 'friends';
+const readFriends = () => { try { return JSON.parse(localStorage.getItem(FRIENDS_KEY) || '[]'); } catch { return []; } };
+let friends = readFriends(); // [{ name, repo, token, seen }]
 const friendData = new Map();   // repo -> { items, at } (this session only)
+scopeLoaders.push(uid => {
+  FRIENDS_KEY = scopePrefix(uid) + 'friends';
+  friends = readFriends();
+  friendData.clear();
+});
 let fview = { who: 'all', type: 'fact', q: '', onlyNew: false };
 
-const saveFriends = () => localStorage.setItem(FRIENDS_KEY, JSON.stringify(friends));
+const saveFriends = () => lsSet(FRIENDS_KEY, JSON.stringify(friends));
 const friendsDialog = $('#friends-dialog');
 
 async function friendGet(f, path, accept = 'application/vnd.github.object+json') {

@@ -193,7 +193,9 @@ for (const key of ['test-anon-key', '']) test(`köhnə funksiyalar (${key ? 'aç
   await page.fill('#form [name=answer]', 'Bakı');
   await page.click('#form button[type=submit]');
   await page.locator('#list', { hasText: 'Azərbaycanın paytaxtı' }).waitFor();
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yaddas-online.v1')).items.length);
+  // Notes are kept in IndexedDB now; localStorage only has small settings.
+  const saved = await page.evaluate(async () => { await flushSaves(); return (await kvGet('yaddas-online.v1')).items.length; });
+  assert.equal(await page.evaluate(() => localStorage.getItem('yaddas-online.v1')), null);
   assert.equal(saved, 1);
 
   // Review.

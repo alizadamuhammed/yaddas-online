@@ -65,7 +65,7 @@ async function fetchProfile(user) {
     const { data, error } = await sb.from('profiles').select('username, display_name, avatar_path').eq('id', user.id).maybeSingle();
     if (error) throw error;
     if (data) {
-      localStorage.setItem(PROFILE_CACHE(user.id), JSON.stringify(data));
+      lsSet(PROFILE_CACHE(user.id), JSON.stringify(data));
       return data;
     }
   } catch { /* offline or table missing */ }
@@ -156,6 +156,7 @@ function setAccMode(mode) {
     $('#acc-username').textContent = accountName();
     $('#acc-email').textContent = account.user?.email || '';
     $('#acc-name-note').textContent = nameNote();
+    if (typeof updateMoveButton === 'function') updateMoveButton();
   }
 }
 
@@ -240,7 +241,7 @@ accForm.addEventListener('submit', async e => {
 
 $('#acc-signout').addEventListener('click', async () => {
   if (!sb) return;
-  if (typeof cloudBeforeSignOut === 'function' && !cloudBeforeSignOut()) return;
+  if (typeof cloudBeforeSignOut === 'function' && !(await cloudBeforeSignOut())) return;
   const { error } = await sb.auth.signOut();
   // Server unreachable: still forget the session on this device.
   if (error) await sb.auth.signOut({ scope: 'local' });

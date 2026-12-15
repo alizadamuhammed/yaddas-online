@@ -3,31 +3,17 @@
 // Loaded first; images.js, sync.js, ocr.js, review.js add to it; main.js starts the app.
 
 // ---------- Local storage ----------
-// Each online account keeps its own copy on this device ('yaddas-online.u.<uid>.…'),
-// apart from the notes made while signed out ('yaddas-online.v1'), so accounts never mix.
-const UID_KEY = 'yaddas-online.uid';   // the account this device was last signed in to
-const scopePrefix = uid => (uid ? `yaddas-online.u.${uid}.` : 'yaddas-online.');
-let scopeUid = (typeof SUPABASE_ANON_KEY === 'string' && SUPABASE_ANON_KEY) ? localStorage.getItem(UID_KEY) : null;
-let STORE_KEY = scopePrefix(scopeUid) + 'v1';
-
-function loadLocal() {
-  try {
-    const data = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-    return Array.isArray(data?.items) ? data.items : [];
-  } catch {
-    return [];
-  }
-}
-
+// The notes are kept in IndexedDB (store.js); saving is queued there.
 function saveLocal() {
-  localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, items }));
+  if (!itemsLoaded) return Promise.resolve();
+  return kvSave(STORE_KEY, { version: 1, items });
 }
 
 navigator.storage?.persist?.();
 
 // All records, including deleted ones (kept as tombstones so a deletion
 // on one device also reaches the others).
-let items = loadLocal();
+let items = [];   // filled by store.js (dataReady)
 const live = () => items.filter(i => !i.deleted);
 const byId = id => items.find(i => i.id === id);
 

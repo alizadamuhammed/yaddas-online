@@ -121,3 +121,70 @@
 - Serverdə `return null` ilə LWW: PostgREST upsert-ində bu, 201 qaytarır, klient isə sətri "göndərildi" sayır. Növbəti pull-da düzəlir. Bu qəbul ediləndirmi?
 - `switchScope` zamanı açıq qalan vəziyyətlər: redaktor, kitab oxuyucusu (`rd`), paket seçimi. Mən yalnız dialoqları bağlayıram və `rv`-ni sıfırlayıram.
 - Çıxışda hesab surətinin silinməsi: oflayn çıxış ssenarisində məlumat itə bilərmi?
+
+## 2026-12-15 · Usta · Tənqidçinin Mərhələ 2 tapıntılarına cavab
+
+### KRİTİK: localStorage kvotası → qeydlər IndexedDB-də
+- **Yeni fayl `site/store.js`** (app.js-dən əvvəl yüklənir). Ayrıca DB: `yaddas-online-data`, bir store (`kv`).
+  - Şəkillərin DB-si (`yaddas-online-images`) toxunulmaz qalır. Səbəb: onun versiyasını artırmaq köhnə açıq vərəqələrdə `blocked` riski yaradır, ayrıca DB isə heç bir miqrasiya tələb etmir.
+  - Açarlar köhnə localStorage açarları ilə eynidir: `yaddas-online.v1` (hesabsız), `yaddas-online.u.<uid>.v1`, `yaddas-online.u.<uid>.cloud`.
+  - Hər hesab bir yazıdır (bütün siyahı). Səbəb: sadədir, `mergeItems` məntiqinə uyğundur. 5000 qeyd üçün bir `put` onlarla ms çəkir, bu da hiss olunmur.
+- **`cloud` vəziyyəti də IndexedDB-yə keçdi.** Səbəb: `sent` xəritəsi təkcə hər qeyd üçün ~50 bayt tutur, 5000 qeyddə ~250 KB edir.
+  Tənqidçinin "3000-də dayanır" nəticəsinin əsl səbəbi `saveCloud`-un push zamanı kvotaya dirənməsi idi.
+- **localStorage-də nə qalır:** yalnız kiçik ayarlar (sync/GitHub, friends, bookpos, uid, profil keşi). Test: 5000 qeyddən sonra `yaddas-online*` açarlarının cəmi 20 000 simvoldan azdır.
+- **Bir dəfəlik köçürmə:** açılışda `yaddas-online(.u.<uid>.)?(v1|cloud)` açarları IndexedDB-yə köçürülür (v1 üçün `mergeItems` ilə), sonra localStorage-dən silinir.
+  Köçürmə yarıda qalsa belə, `readItems` localStorage-də qalanı da birləşdirir, ona görə heç nə itmir.
+- **Async açılış:** `items` əvvəlcə `[]` olur. `main.js` `startData()` çağırır, `dataReady`-dən sonra `render()` işləyir, sinxronlar başlayır və `body[data-ready]` qoyulur.
+  - `itemsLoaded` false olduqca `saveLocal` heç nə yazmır. Səbəb: boş siyahı saxlanmış qeydlərin üstünə yazılmasın.
+  - Oxuma xətası olanda da `itemsLoaded` false qalır.
+  - `runSync`, `scheduleSync`, `cloudOn` də `itemsLoaded`-i yoxlayır.
+- **Yazma növbəsi:** `kvSave` hər açar üçün yalnız son dəyəri saxlayır və ardıcıl yazır. `flushSaves()` növbənin bitməsini gözləyir.
+- **Xəta görünür:** yazma alınmayanda `storeError` qoyulur.
+  - Yuxarıda qırmızı zolaq çıxır: "Cihazın yaddaşı dolub… Səhifəni bağlamayın: yedək çıxarın", yanında "Yenidən yaz" düyməsi.
+  - Sinxron düyməsində ən yüksək prioritetli hissə "Bu cihaz" olur. Server qəbul etsə belə "Sinxron ✓" görünmür.
+  - Kiçik ayarlar `lsSet` ilə yazılır, xəta tutulur və eyni xəbərdarlıq göstərilir.
+- **IndexedDB yoxdursa** (bəzi gizli rejimlər), köhnə kimi localStorage istifadə olunur (`kvLocal`). Bu halda miqrasiya edilmir.
+- **Testlər** (`tests/scope.test.js`):
+  - 5000 qeyd və orijinal tətbiqin 3 MB-lıq datası: 5000/5000 serverdə, hesab surəti 5000, qonaq surəti 0, yenidən yükləmədən sonra göndəriləsi heç nə qalmır;
+  - köhnə localStorage-dən köçürmə;
+  - `put` QuotaExceededError atanda zolaq görünür, düymə `error` olur və ✓ göstərmir; "Yenidən yaz" basılanda düzəlir.
+
+### VACİB 1–2
+- `switchScope` indi async-dir və ardıcıl işləyir (`scopeChain`). Əvvəl `closeReader(false)` çağırılır: kitab köhnə hesabda bağlanır, səhifəsi də orada saxlanır. Sonra digər açıq pəncərələr bağlanır.
+- **Saxlanmamış mətn** (redaktor, sual redaktoru, sürətli qaralama qutusu) itmir: alert-də göstərilir ki, istifadəçi onu köçürə bilsin.
+  Qaralama qutusu təmizlənir ki, A-nın yazdığı mətn B-nin qeydinə düşməsin. Mətni avtomatik qeydə çevirmədim, çünki yarımçıq mətn özbaşına qeyd olmamalıdır.
+- `friends` (`scopePrefix+'friends'`) və `bookpos` hesaba görə ayrıldı. Hesabsız açarlar əvvəlki kimidir, ona görə köhnə istifadəçinin dostları itmir.
+- Testlər: oxuyucu açıq və redaktorda mətn varkən sessiya başqa yerdən bağlanır. Nəticədə `rd === null`, alert-də mətn var, dostlar və bookpos boşdur, kitabın 7-ci səhifəsi A-nın yaddaşında qalır.
+  `closeReader` sətri silinəndə test yıxılır (yoxladım).
+
+### VACİB 3: GitHub və hesabsız qeydlər (yeni model)
+- **Qayda: bir repo cihazda yalnız bir tərəfə aiddir** (ya bir hesaba, ya hesabsız qeydlərə).
+  - Ayarlarda başqa tərəfin istifadə etdiyi repo qoşulmaq istənəndə aydın xəta çıxır (`repoUsedElsewhere`).
+- **Köçürmə artıq kopyalama deyil, köçürmədir:** köçürülən qeydlər hesabsız siyahıdan çıxır.
+  - Hesabsız tərəfdə GitHub yoxdursa, qeydlər sadəcə silinir.
+  - Bütün qeydlər köçürülübsə və GitHub qoşuludursa, ikinci sual gəlir: "GitHub da hesaba keçsin?"
+    - Bəli: ayar hesaba keçir və hesabsız tərəfdən silinir. Hesabda eyni repo artıq varsa, sual verilmədən belə edilir.
+    - Xeyr və ya yalnız bir hissə köçürülübsə: GitHub hesabsız tərəfdə qalır. Köçürülən qeydlər orada **silinmə işarəsi** (tombstone) ilə əvəz olunur, ona görə növbəti hesabsız sinxron onları repodan silir və geri gətirmir.
+  - Nəticə: çıxışdan sonra hesab qeydləri qonaq rejiminə qayıtmır. Hesab surətini silmək yenə mənalıdır.
+  - Testlər: hər iki cavab yoxlanılıb. "Xeyr" halında repoda qeyd `deleted` olur, hesabsız siyahı boş qalır, yenidən girəndə heç nə təklif olunmur.
+- **Məhdudiyyət:** başqa cihazda eyni repo hesabsız rejimdə qoşulu qala bilər. Bunu bu cihazdan bilmək olmur. Mərhələ 4-də GitHub sinxronunu "yalnız yedək" rejiminə salmaq düşünülə bilər.
+
+### Təklif qaydası (asked əvəzinə)
+- `yaddas-online.guest-offered` cihaz üçün bir dəyərdir: son təklif zamanı hesabsız qeydlərin ən böyük `updated`-i.
+  - Girişdə yalnız ondan yeni olan qeydlər təklif olunur.
+  - "Xeyr" də yadda qalır, ona görə P-nin imtina etdiyi qeydlər Q-nun hesabına təklif edilmir.
+  - Sessiyanın vaxtı bitəndən sonra yazılan yeni qeydlər isə növbəti girişdə təklif olunur (yalnız onlar).
+- Köhnə qeydlər "Hesab" pəncərəsindəki **"Bu cihazdakı hesabsız qeydləri hesaba köçür (N)"** düyməsi ilə köçürülür.
+- `moved-to` və `.asked` açarları artıq istifadə olunmur. Bu kod hələ yayımlanmayıb, ona görə köhnə vəziyyət üçün miqrasiya yazmadım.
+
+### Testlərdəki boşluqlar
+- `stale()`: server 1.5 s gecikir, bu vaxt çıxış edilir. Gələn sətirlər hesabsız siyahıya düşməməlidir. `cloudPull`-dakı `if (stale()) return;` silinəndə test yıxılır (yoxladım).
+- Storage: WHERE-siz `update storage.objects set name = …` (WHERE olanda PG yeni sətri SELECT policy-si ilə də yoxlayır və zəif WITH CHECK-i gizlədir).
+  002-də `with check (true)` ediləndə test "FAIL: B moved a file into A folder (no WHERE)" ilə yıxılır.
+
+### Xırda
+- `cloudBeforeSignOut` async oldu: bu cihazda olan, amma Storage-ə çatmayan faylları da sayır ("1 şəkil/fayl hələ hesaba göndərilməyib"). Test var.
+- Çıxışda surət yalnız o halda silinir ki, keçid zamanı yeni dəyişiklik yaranmasın (məs. oxuyucunun son səhifəsi). Silinənlər: v1, cloud, bookpos.
+
+### Test nəticəsi
+`node --test tests/*.test.js`: 32/32 (2 dəfə ardıcıl). `supabase/test/run.sh` keçir.

@@ -4,61 +4,14 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { startServer, fakeSupabase, SUPA } = require('./helpers');
+const { startServer, fakeSupabase } = require('./helpers');
 
 let browser, srv;
 before(async () => { srv = await startServer(); browser = await chromium.launch(); });
 after(async () => { await browser?.close(); srv?.server.close(); });
 
-const user = (email, username, password = 'secret1') => ({ [email]: { id: crypto.randomUUID(), password, confirmed: true, username } });
-
-async function device(supa, { github } = {}) {
-  const ctx = await browser.newContext({ serviceWorkers: 'block' });
-  const page = await ctx.newPage();
-  const d = { ctx, page, errors: [], dialogs: [], answer: true };
-  page.on('pageerror', e => d.errors.push('pageerror: ' + e.message));
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) d.errors.push('console: ' + m.text()); });
-  page.on('dialog', dl => { d.dialogs.push(dl.message()); dl.type() === 'confirm' ? (d.answer ? dl.accept() : dl.dismiss()) : dl.accept(); });
-  await page.route('**/config.js', async route => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, body: (await res.text()).replace("SUPABASE_ANON_KEY = ''", "SUPABASE_ANON_KEY = 'test-anon-key'") });
-  });
-  await page.route(SUPA + '/**', supa.handler);
-  if (github) await page.route('https://api.github.com/**', github.handler);
-  await page.goto(srv.base);
-  await page.waitForSelector('#home');
-  return d;
-}
-
-async function signIn(page, email, password = 'secret1') {
-  await page.click('#btn-menu');
-  await page.click('#btn-account-menu');
-  await page.waitForSelector('#account-dialog[open]');
-  if (await page.locator('#acc-signout').isVisible()) throw new Error('already signed in');
-  await page.fill('#account-form [name=email]', email);
-  await page.fill('#account-form [name=password]', password);
-  await page.click('#acc-submit');
-  await page.locator('#btn-account').waitFor({ state: 'visible' });
-  await page.click('#acc-close');
-}
-
-async function signOut(page) {
-  await page.click('#btn-account');
-  await page.click('#acc-signout');
-  await page.locator('#btn-account').waitFor({ state: 'hidden' });
-}
-
-// Add a note through the app's own code path (same as the editor's save).
-const addNote = (page, text, extra = {}) => page.evaluate(([text, extra]) => {
-  const now = Date.now();
-  items.push({ id: newId(), type: 'fact', text, answer: '', tags: [], source: '', note: '', link: '', star: false, images: [], created: now, updated: now, ...extra });
-  changed();
-}, [text, extra]);
-const texts = page => page.evaluate(() => live().filter(i => i.type === 'fact').map(i => i.text).sort());
-const syncNow = page => page.click('#btn-sync');
-const pillOk = page => page.locator('#btn-sync[data-state=ok]').waitFor({ timeout: 10000 });
-const serverTexts = (supa, uid) => [...supa.state.rows.values()].filter(r => r.owner === uid && !r.deleted).map(r => r.data.text).sort();
-const uidOf = (supa, email) => supa.state.users.get(email).id;
+const { user, device: mkDevice, signIn, signOut, addNote, texts, syncNow, pillOk, serverTexts, uidOf, fakeGithub } = require('./helpers');
+const device = (supa, opts) => mkDevice(browser, srv, supa, opts);
 
 test('iki cihaz: A-da əlavə et, B-də görünsün; silmə də keçsin', async () => {
   const supa = fakeSupabase({ users: user('a@example.com', 'aysel') });
@@ -142,21 +95,25 @@ test('köçürmə və hesab dəyişmə: cihazdakı qeydlər təsdiqlə birinci h
 
   await signIn(D.page, 'one@example.com');
   await D.page.waitForFunction(() => cloudState?.kind === 'ok' && pendingItems().length === 0);
-  assert.ok(D.dialogs.some(m => m.startsWith('Bu cihazdakı 2 qeyd hesabınıza yüklənsin?')), D.dialogs.join('|'));
+  assert.ok(D.dialogs.some(m => m.startsWith('Bu cihazda hesabsız yazılmış 2 qeyd var.')), D.dialogs.join('|'));
   assert.deepEqual(serverTexts(supa, uidOf(supa, 'one@example.com')), ['Cihaz qeydi 1', 'Cihaz qeydi 2']);
   await addNote(D.page, 'Birincinin qeydi');
   await D.page.waitForFunction(() => cloudState?.kind === 'ok' && pendingItems().length === 0);
 
   await signOut(D.page);
-  assert.deepEqual(await texts(D.page), ['Cihaz qeydi 1', 'Cihaz qeydi 2'], 'signed out: the device notes again');
+  assert.deepEqual(await texts(D.page), [], 'signed out: the moved notes are not left behind as a second copy');
+  assert.deepEqual((await D.page.evaluate(() => kvGet('yaddas-online.v1')))?.items || [], []);
   // Nothing was unsent, so the account's copy is gone from this device.
+  const uid1 = uidOf(supa, 'one@example.com');
+  assert.equal(await D.page.evaluate(async u => { await flushSaves(); return (await kvGet(scopePrefix(u) + 'v1')) ?? null; }, uid1), null);
+  assert.equal(await D.page.evaluate(u => kvGet(scopePrefix(u) + 'cloud').then(v => v ?? null), uid1), null);
   const keys = await D.page.evaluate(() => Object.keys(localStorage));
-  assert.ok(!keys.some(k => k.includes(`.u.`) && k.endsWith('.v1')), keys.join(','));
+  assert.ok(!keys.some(k => k.endsWith('.v1') || k.endsWith('.cloud')), keys.join(','));
 
   D.dialogs.length = 0;
   await signIn(D.page, 'two@example.com');
   await D.page.waitForFunction(() => cloudState?.kind === 'ok');
-  assert.deepEqual(D.dialogs, [], 'device notes already went to the first account: not offered again');
+  assert.deepEqual(D.dialogs, [], 'no signed-out notes left to offer');
   assert.deepEqual(await texts(D.page), []);
   await addNote(D.page, 'İkincinin qeydi');
   await D.page.waitForFunction(() => cloudState?.kind === 'ok' && pendingItems().length === 0);
@@ -177,19 +134,48 @@ test('köçürmə və hesab dəyişmə: cihazdakı qeydlər təsdiqlə birinci h
   await D.ctx.close();
 });
 
-test('köçürmədən imtina: qeydlər yüklənmir, çıxanda cihazda qalır', async () => {
-  const supa = fakeSupabase({ users: user('n@example.com', 'nigar') });
+test('köçürmədən imtina: qeydlər yüklənmir, çıxanda cihazda qalır, başqa hesaba təklif olunmur; sonrakı yeni qeyd təklif olunur, köhnəsi düymə ilə köçür', async () => {
+  const supa = fakeSupabase({ users: { ...user('n@example.com', 'nigar'), ...user('q@example.com', 'qosqar') } });
   const D = await device(supa);
   await addNote(D.page, 'Gizli qeyd');
   D.answer = false;
   await signIn(D.page, 'n@example.com');
   await D.page.waitForFunction(() => cloudState?.kind === 'ok');
-  assert.ok(D.dialogs.some(m => m.startsWith('Bu cihazdakı 1 qeyd')));
+  assert.ok(D.dialogs.some(m => m.startsWith('Bu cihazda hesabsız yazılmış 1 qeyd var.')), D.dialogs.join('|'));
   assert.deepEqual(serverTexts(supa, uidOf(supa, 'n@example.com')), []);
   assert.deepEqual(await texts(D.page), []);
   D.answer = true;
   await signOut(D.page);
   assert.deepEqual(await texts(D.page), ['Gizli qeyd']);
+
+  // Someone else signs in on this device: the declined notes are not offered to them.
+  D.dialogs.length = 0;
+  await signIn(D.page, 'q@example.com');
+  await D.page.waitForFunction(() => cloudState?.kind === 'ok');
+  assert.deepEqual(D.dialogs, []);
+  assert.deepEqual(serverTexts(supa, uidOf(supa, 'q@example.com')), []);
+  await signOut(D.page);
+
+  // A note written signed out later (e.g. after the session ran out) is offered: only that one.
+  await addNote(D.page, 'Sonra yazılan');
+  await signIn(D.page, 'n@example.com');
+  await D.page.waitForFunction(() => cloudState?.kind === 'ok' && pendingItems().length === 0);
+  assert.ok(D.dialogs.some(m => m.startsWith('Bu cihazda hesabsız yazılmış 1 qeyd var.')), D.dialogs.join('|'));
+  assert.deepEqual(serverTexts(supa, uidOf(supa, 'n@example.com')), ['Sonra yazılan']);
+
+  // The old one moves only by hand, from the account window.
+  await D.page.click('#btn-account');
+  await D.page.locator('#acc-move').waitFor();
+  assert.equal(await D.page.locator('#acc-move').textContent(), 'Bu cihazdakı hesabsız qeydləri hesaba köçür (1)');
+  await D.page.click('#acc-move');
+  await D.page.locator('#acc-msg', { hasText: '1 qeyd hesaba köçürüldü.' }).waitFor();
+  assert.equal(await D.page.locator('#acc-move').isHidden(), true);
+  await D.page.click('#acc-close');
+  await D.page.waitForFunction(() => cloudState?.kind === 'ok' && pendingItems().length === 0);
+  assert.deepEqual(serverTexts(supa, uidOf(supa, 'n@example.com')), ['Gizli qeyd', 'Sonra yazılan']);
+  await signOut(D.page);
+  assert.deepEqual(await texts(D.page), []);
+  assert.deepEqual(D.errors, []);
   await D.ctx.close();
 });
 

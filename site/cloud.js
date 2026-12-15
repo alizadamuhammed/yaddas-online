@@ -7,24 +7,26 @@
 const CLOUD_PAGE = 500;      // rows per pull request
 const CLOUD_BATCH = 200;     // rows per upsert
 const CLOUD_OVERLAP = 60e3;  // re-read the last minute: a slow write may commit after a newer one
-const MOVED_KEY = 'yaddas-online.moved-to';   // the account this device's signed-out notes were given to
+const OFFERED_KEY = 'yaddas-online.guest-offered';   // newest `updated` of the signed-out notes already offered
 
 // Per-account sync state on this device:
 //   ts    server_updated of the newest row pulled
 //   sent  id -> the `updated` the server has (what is not equal is still to send)
 //   imgs  path -> 1 for files known to be in Storage; fails: path -> failed uploads
-const cloudKey = () => scopePrefix(scopeUid) + 'cloud';
+const cloudKey = uid => scopePrefix(uid) + 'cloud';
 const freshCloud = () => ({ ts: null, last: 0, sent: {}, imgs: {}, fails: {} });
-function loadCloud() {
-  if (!scopeUid) return freshCloud();
-  try { return { ...freshCloud(), ...JSON.parse(localStorage.getItem(cloudKey()) || '{}') }; } catch { return freshCloud(); }
-}
-let cloud = loadCloud();
-const saveCloud = () => { if (scopeUid) localStorage.setItem(cloudKey(), JSON.stringify(cloud)); };
+let cloud = freshCloud();
+// Kept in IndexedDB next to the notes (`sent` alone is ~50 bytes a note).
+scopeLoaders.push(async uid => {
+  cloud = freshCloud();
+  if (uid) cloud = { ...cloud, ...((await kvGet(cloudKey(uid)).catch(() => null)) || {}) };
+});
+const saveCloud = () => { if (scopeUid && itemsLoaded) kvSave(cloudKey(scopeUid), cloud); };
 
 let cloudTimer = null, cloudRunning = false, cloudAgain = false;
-const cloudOn = () => !!(sb && account.user && scopeUid === account.user.id);
-const pendingItems = () => items.filter(i => (i.updated || 0) !== cloud.sent[i.id]);
+const cloudOn = () => !!(sb && account.user && scopeUid === account.user.id && itemsLoaded);
+const pendingOf = (list, c) => list.filter(i => (i.updated || 0) !== c.sent[i.id]);
+const pendingItems = () => pendingOf(items, cloud);
 
 function setCloudStatus(kind, detail = '') {
   cloudState = cloudOn() ? { kind, detail, last: cloud.last } : null;
@@ -182,74 +184,173 @@ async function cloudDownloadImage(path) {
 }
 
 // ---------- Switching accounts ----------
-// Each account has its own notes, GitHub settings and sync state on this device.
+// Each account has its own notes, GitHub settings, friends and sync state on this device.
+// Switches run one after another; each resolves to what the old account had ({ uid, items, cloud }).
+let scopeChain = Promise.resolve();
 function switchScope(uid) {
+  const next = scopeChain.then(() => doSwitchScope(uid));
+  scopeChain = next.catch(err => { setStoreError(err); return null; });
+  return scopeChain;
+}
+
+async function doSwitchScope(uid) {
+  await dataReady;
+  if (uid === scopeUid) return null;
+  // What is open belongs to the old account: close it there (the book's page is saved there).
+  if (typeof closeReader === 'function') closeReader(false);
+  const lost = unsavedTexts();
+  const old = { uid: scopeUid, items, cloud };
   saveLocal();
+  saveCloud();
   clearTimeout(syncTimer);
   clearTimeout(cloudTimer);
+  itemsLoaded = false;   // until the new account's notes are read, nothing is saved
   scopeUid = uid;
-  if (uid) localStorage.setItem(UID_KEY, uid); else localStorage.removeItem(UID_KEY);
+  if (uid) lsSet(UID_KEY, uid); else localStorage.removeItem(UID_KEY);
   STORE_KEY = scopePrefix(uid) + 'v1';
   SYNC_KEY = scopePrefix(uid) + 'sync';
-  items = loadLocal();
   syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
-  cloud = loadCloud();
+  items = [];
   rv = null;   // a review of the other account's cards
   document.querySelectorAll('dialog[open]').forEach(d => { if (d.id !== 'account-dialog') d.close(); });
   render();
+  await loadScope(uid);
+  itemsLoaded = true;
+  render();
   setSyncStatus(syncCfg ? 'busy' : 'off');
   if (syncCfg) runSync();
+  if (lost.length) alert('Hesab dəyişdi, açıq pəncərə bağlandı. Bu mətn saxlanmamışdı (lazımdırsa, köçürüb yenidən yazın):\n\n' + lost.join('\n\n———\n\n'));
+  return old;
 }
 
-// First sign-in on this device: offer the notes made while signed out. Asked once per account.
-function offerDeviceNotes(uid) {
-  const askedKey = scopePrefix(uid) + 'asked';
-  if (localStorage.getItem(askedKey)) return;
-  localStorage.setItem(askedKey, '1');
-  let guest = [];
-  try { guest = JSON.parse(localStorage.getItem(scopePrefix(null) + 'v1') || 'null')?.items || []; } catch { /* none */ }
-  const n = guest.filter(i => !i.deleted && i.type !== 'session').length;
-  const movedTo = localStorage.getItem(MOVED_KEY);
-  if (!n || (movedTo && movedTo !== uid)) return;   // already given to another account
-  if (!confirm(`Bu cihazdakı ${n} qeyd hesabınıza yüklənsin?\n\n“Cancel” seçsəniz, onlar bu cihazda qalacaq və hesabdan çıxanda görünəcək.`)) return;
-  items = mergeItems(items, guest);
-  saveLocal();
-  render();
-  localStorage.setItem(MOVED_KEY, uid);
-  const guestSync = JSON.parse(localStorage.getItem(scopePrefix(null) + 'sync') || 'null');
-  if (guestSync && !syncCfg && confirm(`GitHub sinxronu (${guestSync.repo}) bu hesabda da davam etsin?`)) {
-    syncCfg = guestSync;
-    localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg));
-    setSyncStatus('busy');
-    runSync();
+// Typed text that a switch would throw away: the editors and the quick draft box.
+function unsavedTexts() {
+  const out = [];
+  const check = (open, text, id) => {
+    const t = text.trim(), cur = id && byId(id);
+    if (open && t && (!cur || cur.text !== t)) out.push(t);
+  };
+  check(dialog.open, form.text.value, editingId);
+  if (typeof qDialog !== 'undefined') check(qDialog.open, qForm.text.value, qEditingId);
+  const quick = document.getElementById('draft-input');
+  if (quick?.value.trim()) { out.push(quick.value.trim()); quick.value = ''; }
+  return out;
+}
+
+// ---------- Notes made while signed out ----------
+// They are offered to the account once: those changed since the last offer (to any account).
+// "Cancel" is remembered for the device, so another person's account is not offered them later;
+// the button in the account window still moves them by hand.
+// Moved notes leave the signed-out list (no copy stays behind to come back later).
+const GUEST_KEY = scopePrefix(null) + 'v1';
+const GUEST_SYNC_KEY = scopePrefix(null) + 'sync';
+const guestLive = async () => (await readItems(GUEST_KEY)).filter(i => !i.deleted);
+const countable = list => list.filter(i => i.type !== 'session').length;
+
+async function offerDeviceNotes(uid) {
+  await flushSaves();
+  const guest = await guestLive();
+  const seen = +localStorage.getItem(OFFERED_KEY) || 0;
+  const fresh = guest.filter(i => (i.updated || 0) > seen);
+  const n = countable(fresh);
+  if (!n || scopeUid !== uid) return;
+  lsSet(OFFERED_KEY, guest.reduce((m, i) => Math.max(m, i.updated || 0), seen));
+  if (!confirm(`Bu cihazda hesabsız yazılmış ${n} qeyd var. Hesabınıza köçürülsün?\n\n` +
+    'Köçürüləndən sonra onlar hesabınızda olacaq (hesabsız rejimdə yox). ' +
+    '“Cancel” seçsəniz, bu cihazda hesabsız qalacaq və bir daha avtomatik soruşulmayacaq; sonra “Hesab” pəncərəsindəki düymə ilə köçürmək olar.')) return;
+  await moveGuestNotes(uid, fresh);
+}
+
+// GitHub sync belongs to one side only: the account or the signed-out notes, never both
+// (else the repo would carry notes from one side to the other).
+async function moveGuestNotes(uid, list) {
+  if (scopeUid !== uid || !list.length) return 0;
+  await flushSaves();
+  const all = await readItems(GUEST_KEY);
+  const ids = new Set(list.map(i => i.id));
+  items = mergeItems(items, list);
+  await saveLocal();
+  if (storeError) { alert('Köçürülmədi: ' + storeError); return 0; }
+  const rest = all.filter(i => !ids.has(i.id));
+  const guestSync = JSON.parse(localStorage.getItem(GUEST_SYNC_KEY) || 'null');
+  let takeGh = false;
+  if (guestSync && !rest.some(i => !i.deleted)) {
+    if (syncCfg?.repo === guestSync.repo) takeGh = true;
+    else if (!syncCfg) takeGh = confirm(`Hesabsız rejimdə GitHub sinxronu (${guestSync.repo}) qoşulub. O da hesaba keçsin?\n\n` +
+      `“OK”: ${guestSync.repo} bundan sonra bu hesabla sinxronlaşacaq.\n` +
+      '“Cancel”: GitHub hesabsız rejimdə qalır, köçürülən qeydlər oradan silinir (onlar artıq hesabdadır).');
   }
+  if (takeGh) {
+    if (!syncCfg) { syncCfg = guestSync; lsSet(SYNC_KEY, JSON.stringify(syncCfg)); }
+    localStorage.removeItem(GUEST_SYNC_KEY);
+    localStorage.removeItem(GUEST_SYNC_KEY + '.last');
+    await kvSave(GUEST_KEY, { version: 1, items: [] });
+  } else if (guestSync) {
+    // The signed-out side keeps its repo: delete the moved notes there, so they do not come back.
+    const now = Date.now();
+    const gone = list.map(i => ({ id: i.id, type: i.type, deleted: true, created: i.created, updated: Math.max(now, (i.updated || 0) + 1) }));
+    await kvSave(GUEST_KEY, { version: 1, items: [...rest, ...gone] });
+  } else {
+    await kvSave(GUEST_KEY, { version: 1, items: rest });
+  }
+  render();
+  scheduleCloud(0);
+  if (takeGh) { setSyncStatus('busy'); runSync(); } else scheduleSync();
+  updateMoveButton();
+  return countable(list);
 }
 
-// Explicit "Çıxış": warn about unsent changes. Returns false to stay signed in.
+// "Hesab" window: move the signed-out notes by hand.
+async function updateMoveButton() {
+  const btn = $('#acc-move');
+  if (!btn) return;
+  const n = scopeUid && account.user?.id === scopeUid ? countable(await guestLive().catch(() => [])) : 0;
+  btn.hidden = !n;
+  btn.textContent = `Bu cihazdakı hesabsız qeydləri hesaba köçür (${n})`;
+}
+$('#acc-move')?.addEventListener('click', async () => {
+  const uid = scopeUid;
+  const list = await guestLive();
+  if (!uid || !countable(list)) return;
+  if (!confirm(`Bu cihazda hesabsız yazılmış ${countable(list)} qeyd “${accountName()}” hesabına köçürülsün?`)) return;
+  const n = await moveGuestNotes(uid, list);
+  if (n) accMsg(`${n} qeyd hesaba köçürüldü.`, true);
+});
+
+// Explicit "Çıxış": warn about unsent changes and files. Returns false to stay signed in.
 let dropOnSignOut = null;
-function cloudBeforeSignOut() {
+async function cloudBeforeSignOut() {
   if (!scopeUid) return true;
   const n = pendingItems().length;
-  if (n && !confirm(`${n} dəyişiklik hələ hesaba göndərilməyib. Çıxsanız, onlar bu cihazda qalacaq və yenidən daxil olanda göndəriləcək. Çıxılsın?`)) return false;
+  let f = 0;
+  for (const p of filePaths()) {
+    if (!cloud.imgs[p] && (cloud.fails[p] || 0) < 3 && await getImageRec(p).catch(() => null)) f++;
+  }
+  const what = [n && `${n} dəyişiklik`, f && `${f} şəkil/fayl`].filter(Boolean).join(' və ');
+  if (what && !confirm(`${what} hələ hesaba göndərilməyib. Çıxsanız, onlar bu cihazda qalacaq və yenidən daxil olanda göndəriləcək. Çıxılsın?`)) return false;
   // Nothing unsent: the account's copy on this device is not needed (it is all on the server).
-  dropOnSignOut = n ? null : scopeUid;
+  dropOnSignOut = what ? null : scopeUid;
   return true;
 }
 
-accountListeners.push(({ user }) => {
+accountListeners.push(async ({ user }) => {
   const uid = user?.id || null;
-  if (uid !== scopeUid) switchScope(uid);
+  const old = await switchScope(uid);
+  if ((account.user?.id || null) !== uid) return;   // changed again meanwhile: the next call handles it
   if (!uid) {
-    if (dropOnSignOut) {
-      for (const k of ['v1', 'cloud']) localStorage.removeItem(scopePrefix(dropOnSignOut) + k);
-      dropOnSignOut = null;
+    // Dropped only if nothing new appeared meanwhile (e.g. the open book's last page).
+    if (old?.uid && dropOnSignOut === old.uid && !pendingOf(old.items, old.cloud).length) {
+      await flushSaves();
+      for (const k of ['v1', 'cloud']) await kvDel(scopePrefix(old.uid) + k).catch(() => {});
+      localStorage.removeItem(scopePrefix(old.uid) + 'bookpos');
     }
+    dropOnSignOut = null;
     cloudState = null;
     setSyncStatus(syncCfg ? ghState.kind : 'off', ghState.detail);
     return;
   }
-  offerDeviceNotes(uid);
   setCloudStatus('busy');
+  await offerDeviceNotes(uid);
   runCloud();
 });
 

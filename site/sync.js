@@ -116,7 +116,7 @@ async function deleteRemoteFile(path) {
 const canon = list => JSON.stringify([...list].sort((a, b) => (a.id < b.id ? -1 : 1)));
 
 async function runSync() {
-  if (!syncCfg) return;
+  if (!syncCfg || !itemsLoaded) return;
   if (syncRunning) { syncAgain = true; return; }
   if (!navigator.onLine) { setSyncStatus('offline'); return; }
   syncRunning = true;
@@ -140,7 +140,7 @@ async function runSync() {
     }
     await uploadPendingFiles(p => p.startsWith('books/'));
     if (scopeUid !== scope) return;
-    localStorage.setItem(SYNC_KEY + '.last', Date.now());
+    lsSet(SYNC_KEY + '.last', Date.now());
     setSyncStatus('ok');
   } catch (err) {
     if (scopeUid === scope) setSyncStatus('error', err.message === 'Failed to fetch' ? 'İnternet bağlantısı yoxdur' : err.message);
@@ -151,7 +151,7 @@ async function runSync() {
 }
 
 function scheduleSync(delay = 1500) {
-  if (!syncCfg) return;
+  if (!syncCfg || !itemsLoaded) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(runSync, delay);
 }
@@ -165,6 +165,8 @@ const SYNC_ORDER = ['error', 'busy', 'offline', 'ok', 'off'];
 function renderSyncPill() {
   const btn = $('#btn-sync');
   const parts = [];
+  // Notes that could not be saved on this device outrank everything: never "Sinxron ✓" then.
+  if (storeError) parts.push({ name: 'Bu cihaz', kind: 'error', detail: storeError });
   if (cloudState) parts.push({ name: 'Hesab', ...cloudState });
   if (syncCfg) parts.push({ name: 'GitHub', ...ghState, last: +localStorage.getItem(SYNC_KEY + '.last') || 0 });
   const kind = parts.map(p => p.kind).sort((a, b) => SYNC_ORDER.indexOf(a) - SYNC_ORDER.indexOf(b))[0] || 'off';
@@ -187,6 +189,22 @@ function setSyncStatus(kind, detail = '') {
     ? `Qeydlər GitHub-da (${syncCfg.repo}) saxlanılır və cihazlar arasında sinxronlaşır.`
     : (cloudState ? 'Qeydlər online hesabınızda saxlanılır. GitHub sinxronu əlavə yedək kimi qoşula bilər.'
       : 'Qeydlər yalnız bu brauzerdə saxlanılır. Sinxronizasiyanı qoşun və ya vaxtaşırı yedəkləyin.');
+}
+
+// One repo belongs to one side on this device: an account or the signed-out notes.
+// Two sides on one repo would pour each other's notes into one another.
+function repoUsedElsewhere(repo) {
+  const re = /^yaddas-online\.(u\.[^.]+\.)?sync$/;
+  for (const k of Object.keys(localStorage)) {
+    if (k === SYNC_KEY || !re.test(k)) continue;
+    let cfg = null;
+    try { cfg = JSON.parse(localStorage.getItem(k)); } catch { /* ignore */ }
+    if (cfg?.repo?.toLowerCase() !== repo.toLowerCase()) continue;
+    return k === 'yaddas-online.sync'
+      ? 'Bu repo bu cihazda hesabsız qeydlər üçün qoşulub. Eyni repo iki yerə qoşula bilməz: hesabdan çıxıb orada söndürün və ya başqa repo seçin.'
+      : 'Bu repo bu cihazda başqa hesab üçün qoşulub. Eyni repo iki yerə qoşula bilməz: başqa repo seçin.';
+  }
+  return null;
 }
 
 // Settings dialog
@@ -231,8 +249,10 @@ syncForm.addEventListener('submit', async e => {
     const info = await res.json();
     if (!info.private) throw new Error('Bu repo public-dir: qeydləriniz hamıya görünər. Private repo seçin.');
     if (info.permissions && !info.permissions.push) throw new Error('Tokenin bu repoya yazmaq icazəsi yoxdur (Contents: Read and write).');
+    const other = repoUsedElsewhere(repo);
+    if (other) throw new Error(other);
     syncCfg = { repo, token };
-    localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg));
+    if (!lsSet(SYNC_KEY, JSON.stringify(syncCfg))) throw new Error(storeError);
     $('#btn-sync-off').hidden = false;
     $('#btn-sync-save').textContent = 'Yadda saxla';
     await runSync();
