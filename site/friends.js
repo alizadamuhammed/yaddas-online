@@ -17,6 +17,34 @@ scopeLoaders.push(uid => {
 let fview = { who: 'all', type: 'fact', q: '', onlyNew: false };
 
 const saveFriends = () => lsSet(FRIENDS_KEY, JSON.stringify(friends));
+
+// ---------- Someone else's record: only known fields, of the right type ----------
+// Used for friends' GitHub records here and for the feed (feed.js). Whatever another person
+// wrote is never trusted: a string where a list should be must not break my list or my notes.
+// Personal fields (note, comment, reviews, srs, star, learn, bookPage, copiedFrom...) never come along;
+// note only when its author chose to share it (the server sends it then: 006_hardening.sql).
+const SHARED_TEXT = ['text', 'answer', 'source', 'sources', 'author', 'page', 'theme', 'accept', 'reject', 'note'];
+const SHARED_MAX = 50000;
+const sharedImagePath = p => typeof p === 'string' && /^images\/[^/.][^/]*$/.test(p);
+function sharedRecord(raw, { note = true } = {}) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  for (const k of SHARED_TEXT) {
+    const v = src[k];
+    if (typeof v === 'string' || (k === 'page' && typeof v === 'number')) { const t = String(v).slice(0, SHARED_MAX); if (t) out[k] = t; }
+  }
+  if (!note) delete out.note;
+  if (typeof src.link === 'string' && /^https?:\/\//i.test(src.link)) out.link = src.link.slice(0, 2000);
+  if (src.qtype === 'nhn' || src.qtype === 'xemse') out.qtype = src.qtype;
+  out.tags = Array.isArray(src.tags) ? [...new Set(src.tags.filter(t => typeof t === 'string' && t).map(t => t.slice(0, 100)))].slice(0, 100) : [];
+  out.images = Array.isArray(src.images) ? src.images.filter(sharedImagePath).slice(0, 50) : [];
+  if (Array.isArray(src.rows)) {
+    const str = v => (typeof v === 'string' ? v.slice(0, SHARED_MAX) : '');
+    out.rows = src.rows.filter(r => r && typeof r === 'object' && !Array.isArray(r)).slice(0, 50)
+      .map(r => ({ p: typeof r.p === 'number' || typeof r.p === 'string' ? r.p : '', q: str(r.q), a: str(r.a) }));
+  }
+  return out;
+}
 const friendsDialog = $('#friends-dialog');
 
 async function friendGet(f, path, accept = 'application/vnd.github.object+json') {
@@ -37,7 +65,10 @@ async function loadFriend(f) {
     if (!blob.ok) throw httpError(blob);
     b64 = (await blob.json()).content;
   }
-  return (JSON.parse(b64decode(b64)).items || []).filter(i => !i.deleted && ['fact', 'quote', 'question'].includes(i.type));
+  const list = JSON.parse(b64decode(b64)).items;
+  return (Array.isArray(list) ? list : [])
+    .filter(i => i && typeof i === 'object' && !i.deleted && ['fact', 'quote', 'question'].includes(i.type) && typeof i.id === 'string')
+    .map(i => ({ ...sharedRecord(i, { note: false }), id: i.id, type: i.type, created: Number.isFinite(i.created) ? i.created : 0 }));
 }
 
 const friendImgUrls = new Map();
@@ -85,12 +116,12 @@ async function copyFromFriend(f, it, btn) {
       paths.push(path);
     }
     const now = Date.now();
+    // Known fields only; mine from now on: private, my own dates and pictures.
     const copy = {
-      ...it, id: newId(), images: paths, created: now, updated: now,
-      star: false, learn: false, misses: 0, copiedFrom: { name: f.name, id: it.id },
-      source: it.source || `Dost: ${f.name}`,
+      ...sharedRecord(it, { note: false }), id: newId(), type: it.type, images: paths, created: now, updated: now,
+      star: false, learn: false, misses: 0, visibility: 'private', copiedFrom: { name: f.name, id: it.id },
     };
-    delete copy.reviews; delete copy.srs;   // the friend's schedule is not mine
+    if (!copy.source) copy.source = `Dost: ${f.name}`;
     items = mergeItems(items, [copy]);
     changed();
     btn.textContent = '✓ Əlavə olundu';
@@ -111,7 +142,6 @@ function friendCard(f, it) {
     el('span', { className: 'muted' }, it.created ? new Date(it.created).toLocaleDateString('az') : '')));
   if (it.answer) card.append(el('h3', { className: 'pick-answer' }, it.answer));
   if (it.text) card.append(el('p', { className: 'pick-text' }, it.text));
-  if (it.note) card.append(el('p', { className: 'note' }, it.note));
   if (it.images?.length) {
     const box = el('div', { className: 'pick-pics' });
     for (const p of it.images) {
@@ -153,7 +183,7 @@ function renderFriends() {
       if (it.type !== fview.type) continue;
       if (fview.onlyNew && !isNewFor(f, it)) continue;
       if (words.length) {
-        const hay = fold([it.text, it.answer, it.source, it.note, ...(it.tags || [])].join(' '));
+        const hay = fold([it.text, it.answer, it.source, ...it.tags].join(' '));
         if (!words.every(w => hay.includes(w))) continue;
       }
       rows.push([f, it]);
@@ -161,7 +191,8 @@ function renderFriends() {
   }
   rows.sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
   $('#friends-stat').textContent = ` · ${rows.length} qeyd`;
-  const shown = rows.slice(0, 200).map(([f, it]) => friendCard(f, it));
+  // One bad record must not empty the whole list.
+  const shown = rows.slice(0, 200).flatMap(([f, it]) => { try { return [friendCard(f, it)]; } catch { return []; } });
   if (rows.length > 200) shown.push(el('p', { className: 'muted center' }, `İlk 200-ü göstərilir. Axtarışla daraldın.`));
   list.replaceChildren(...(shown.length ? shown : [el('p', { className: 'muted center' }, friendData.size ? 'Heç nə tapılmadı.' : '')]));
 }

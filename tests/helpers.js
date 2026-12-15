@@ -69,9 +69,38 @@ function fakeSupabase(opts = {}) {
   });
   // Each user's profiles row, made on first use (the sign-up trigger in the real database).
   const profileOf = u => (u.profile ??= { id: u.id, username: u.profileName || u.username, display_name: null, avatar_path: null, updated_at: '2026-12-15T00:00:00.000Z' });
-  // Like the items policies of 001 and 005: own rows; others' shared, not deleted ones.
+  // 006_hardening.sql: items are the owner's alone; others see shared ones through shared_items
+  // (feed_page), and only public_data: a whitelist of the record's fields.
   const friendsWith = (a, b) => state.friendships.some(f => f.status === 'accepted' && ((f.requester === a && f.addressee === b) || (f.requester === b && f.addressee === a)));
-  const canRead = (uid, r) => r.owner === uid || (!r.deleted && (r.visibility === 'public' || (r.visibility === 'friends' && friendsWith(uid, r.owner))));
+  const canSee = (uid, r) => r.owner !== uid && !r.deleted && r.shared_at && (r.visibility === 'public' || (r.visibility === 'friends' && friendsWith(uid, r.owner)));
+  const str = v => (typeof v === 'string' ? v : undefined);
+  const publicData = d => {
+    d = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+    const out = {};
+    for (const k of ['id', 'type', 'text', 'answer', 'source', 'sources', 'author', 'theme', 'accept', 'reject']) if (str(d[k]) != null) out[k] = d[k];
+    if (typeof d.page === 'string' || typeof d.page === 'number') out.page = String(d.page);
+    if (typeof d.link === 'string' && /^https?:\/\//i.test(d.link)) out.link = d.link;
+    if (['nhn', 'xemse'].includes(d.qtype)) out.qtype = d.qtype;
+    if (d.shareNote === true && str(d.note) != null) out.note = d.note;
+    out.tags = Array.isArray(d.tags) ? d.tags.filter(t => typeof t === 'string') : [];
+    out.images = Array.isArray(d.images) ? d.images.filter(p => typeof p === 'string' && /^images\/[^/.][^/]*$/.test(p)) : [];
+    if (Array.isArray(d.rows)) out.rows = d.rows.filter(x => x && typeof x === 'object' && !Array.isArray(x)).map(x => ({ p: x.p, q: str(x.q), a: str(x.a) }));
+    return out;
+  };
+  const sharedView = r => ({ owner: r.owner, id: r.id, type: r.type, visibility: r.visibility, shared_at: r.shared_at, data: publicData(r.data) });
+  // feed_page(scope, type, before...): newest first, keyset (shared_at, owner, id).
+  const feedPage = (uid, b) => {
+    const key = r => [r.shared_at, r.owner, r.id];
+    const less = (x, y) => { for (let i = 0; i < 3; i++) { if (x[i] < y[i]) return true; if (x[i] > y[i]) return false; } return false; };
+    let rows = [...state.rows.values()].filter(r => canSee(uid, r) && ['fact', 'quote', 'question'].includes(r.type));
+    if (b.p_scope === 'public') rows = rows.filter(r => r.visibility === 'public');
+    else if (b.p_scope === 'friends') rows = rows.filter(r => friendsWith(uid, r.owner));
+    else rows = [];
+    if (b.p_type) rows = rows.filter(r => r.type === b.p_type);
+    if (b.p_before_at) rows = rows.filter(r => less(key(r), [b.p_before_at, b.p_before_owner || 'ffffffff', b.p_before_id || '']));
+    rows.sort((x, y) => (less(key(x), key(y)) ? 1 : -1));
+    return rows.slice(0, Math.min(Math.max(b.p_limit || 30, 1), 100)).map(sharedView);
+  };
   // Distinct, increasing timestamps (like now() in separate transactions).
   let lastStamp = 0;
   const stamp = () => { lastStamp = Math.max(Date.now(), lastStamp + 1); return new Date(lastStamp).toISOString(); };
@@ -191,6 +220,15 @@ function fakeSupabase(opts = {}) {
       const name = String(body.name || '').trim().toLowerCase();
       return json(route, 200, ![...state.users.values()].some(u => u.id !== hit[1].id && profileOf(u).username === name));
     }
+    if (p === '/rest/v1/rpc/feed_page' || p === '/rest/v1/rpc/feed_count') {
+      const hit = byToken(req.headers().authorization);
+      if (!hit) return err(route, 401, 'PGRST301', 'JWT expired');
+      if (state.noFeedRpc) return err(route, 404, 'PGRST202', 'Could not find the function public.feed_page in the schema cache');
+      if (state.feedDelay) await new Promise(r => setTimeout(r, state.feedDelay));
+      if (p.endsWith('feed_page')) return json(route, 200, feedPage(hit[1].id, body));
+      const rows = feedPage(hit[1].id, { p_scope: body.p_scope, p_limit: 100 });
+      return json(route, 200, rows.filter(r => !body.p_since || r.shared_at > body.p_since).length);
+    }
     if (p === '/rest/v1/items') {
       const hit = byToken(req.headers().authorization);
       if (!hit) return err(route, 401, 'PGRST301', 'JWT expired');
@@ -199,7 +237,7 @@ function fakeSupabase(opts = {}) {
         if (state.pullDelay) await new Promise(r => setTimeout(r, state.pullDelay));
         const q = url.searchParams;
         const val = (k, op) => { const v = q.get(k); return v && v.startsWith(op + '.') ? v.slice(op.length + 1) : null; };
-        let rows = [...state.rows.values()].filter(r => canRead(uid, r));   // RLS (001 + 005)
+        let rows = [...state.rows.values()].filter(r => r.owner === uid);   // RLS (001 + 006: owner only)
         rows = filterRows(rows, q, ['owner', 'deleted', 'visibility', 'type']);
         if (val('server_seq', 'gt') != null) rows = rows.filter(r => r.server_seq > +val('server_seq', 'gt'));
         if (val('server_updated', 'gte') != null) rows = rows.filter(r => Date.parse(r.server_updated) >= Date.parse(val('server_updated', 'gte')));
@@ -224,7 +262,8 @@ function fakeSupabase(opts = {}) {
           // 005_sharing.sql: the column follows data.visibility; shared_at marks the moment it was shared.
           const want = r.data?.visibility;
           const visibility = ['fact', 'quote', 'question'].includes(r.type) && !r.deleted && ['friends', 'public'].includes(want) ? want : 'private';
-          const shared_at = visibility === 'private' ? null : (old && old.visibility !== 'private' && old.shared_at) ? old.shared_at : stamp();
+          // 006: kept when the record goes private, so sharing it again does not lift it to the top.
+          const shared_at = old?.shared_at || (visibility === 'private' ? null : stamp());
           state.rows.set(key, { owner: uid, id: r.id, type: r.type, data: r.data, updated: r.updated, deleted: !!r.deleted,
             visibility, shared_at, server_updated: new Date().toISOString(), server_seq: ++state.seq });
         }
@@ -244,8 +283,8 @@ function fakeSupabase(opts = {}) {
       const [bucket, folder] = name.split('/');
       const uid = hit[1].id;
       // 005: a picture of a record the reader may read (GET only).
-      const shared = req.method() === 'GET' && bucket === 'images' && [...state.rows.values()].some(r => r.owner === folder && r.owner !== uid &&
-        canRead(uid, r) && (r.data?.images || []).includes(name.split('/').slice(2).join('/')));
+      const shared = req.method() === 'GET' && bucket === 'images' && [...state.rows.values()].some(r => r.owner === folder &&
+        canSee(uid, r) && publicData(r.data).images.includes(name.split('/').slice(2).join('/')));
       const allowed = shared || (bucket === 'images' ? folder === uid : bucket === 'avatars' ? name === `avatars/${uid}/avatar.jpg` : false);
       if (!allowed) return err(route, 403, 'Unauthorized', 'new row violates row-level security policy');
       if (state.noBucket || (bucket === 'avatars' && state.noAvatarBucket)) return json(route, 400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' });

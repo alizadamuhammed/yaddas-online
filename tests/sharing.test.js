@@ -90,9 +90,9 @@ test('paylaşma: dost "Dostlar"ı və "Hamı"nı görür, kənar yalnız "Hamı"
   await card.locator('button', { hasText: 'Mənə əlavə et' }).click();
   await card.locator('button', { hasText: '✓ Əlavə olundu' }).waitFor();
   const copy = await B.page.evaluate(() => live().find(i => i.text === 'Dostlara fakt'));
-  assert.equal(copy.copiedFrom.owner, ua);
+  assert.equal(copy.copiedFrom.owner, undefined, 'the author is kept by username only (006)');
   assert.equal(copy.copiedFrom.username, 'aysel');
-  assert.equal(copy.visibility, undefined, 'a copy is private');
+  assert.equal(copy.visibility, 'private', 'a copy is private');
   assert.equal(copy.images.length, 1);
   assert.ok(await B.page.evaluate(p => getImageRec(p).then(r => !!r?.blob), copy.images[0]), 'picture copied to this device');
   await idle(B.page);
@@ -174,7 +174,9 @@ test('lent: səhifələmə ("Daha çox"), yenilər yuxarıda, təkrar yoxdur', a
   }
   const D = await device(supa);
   await signIn(D.page, 'r@example.com');
-  await D.page.waitForFunction(() => $('#count-feed').textContent === '35 yeni');
+  // The badge counts friends' records only (006): a stranger's public ones do not light it.
+  await D.page.waitForFunction(() => cloudState?.kind === 'ok');
+  assert.equal(await D.page.textContent('#count-feed'), '');
   await openFeed(D.page);
   await chip(D.page, '[data-fscope=public]');
   let t = await feedTexts(D.page);
