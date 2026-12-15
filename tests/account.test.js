@@ -60,7 +60,7 @@ test('açar boşdursa: "hələ qoşulmayıb", kitabxana yüklənmir, Supabase-ə
   await ctx.close();
 });
 
-test('qeydiyyat (email təsdiqi olmadan): daxil olur, başlıqda ad, sessiya yaddas-online.auth-da', async () => {
+test('qeydiyyat (email təsdiqi olmadan): daxil olur, başlıqda ad, sessiya IndexedDB-də (yaddas-online.auth)', async () => {
   const { ctx, page, errors, supa } = await open();
   await openAccount(page);
   await page.click('#account-form [data-mode=signup]');
@@ -71,7 +71,8 @@ test('qeydiyyat (email təsdiqi olmadan): daxil olur, başlıqda ad, sessiya yad
   assert.equal(call.body.data.username, 'aysel_m');
   assert.equal(call.apikey, 'test-anon-key');
   const keys = await page.evaluate(() => Object.keys(localStorage));
-  assert.ok(keys.includes('yaddas-online.auth'), keys.join(','));
+  assert.ok(!keys.includes('yaddas-online.auth'), 'session not in localStorage: ' + keys.join(','));
+  assert.match(await page.evaluate(() => kvGet('yaddas-online.auth')), /fake-access-/, 'session in IndexedDB');
   assert.ok(keys.every(k => k.startsWith('yaddas-online.')), 'all keys prefixed: ' + keys.join(','));
   assert.equal(await page.locator('#acc-title').textContent(), 'Hesab');
   assert.equal(await page.locator('#acc-card .pc-user').textContent(), '@aysel_m');
@@ -128,6 +129,7 @@ test('giriş: yanlış parol, düzgün parol, səhifə yenilənəndə qalır, ç
   await page.click('#acc-signout');
   await page.locator('#btn-account').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => localStorage.getItem('yaddas-online.auth')), null);
+  assert.equal(await page.evaluate(() => kvGet('yaddas-online.auth')), undefined);
   assert.ok(supa.state.calls.some(c => c.path.startsWith('/auth/v1/logout')));
   assert.deepEqual(errors.filter(e => !e.includes('400')), []);
   await ctx.close();
@@ -145,6 +147,7 @@ test('çıxış server əlçatmaz olanda da bu cihazda sessiyanı silir', async 
   await page.click('#acc-signout');
   await page.locator('#btn-account').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => localStorage.getItem('yaddas-online.auth')), null);
+  assert.equal(await page.evaluate(() => kvGet('yaddas-online.auth')), undefined);
   await ctx.close();
 });
 

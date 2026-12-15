@@ -22,7 +22,7 @@ function initSupabase() {
   if (!onlineEnabled) return Promise.resolve(null);
   sbReady ??= loadSupabaseLib().then(() => {
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { storageKey: AUTH_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      auth: { storageKey: AUTH_KEY, storage: authStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     });
     sb.auth.onAuthStateChange((event, session) => {
       // Do not call Supabase inside this callback (it holds the auth lock).
@@ -275,6 +275,13 @@ function handleLinkError() {
 }
 
 // A saved session or a link from an email: start the client right away.
-if (onlineEnabled && !handleLinkError() && (localStorage.getItem(AUTH_KEY) || /access_token=|type=recovery|[?&]code=/.test(location.hash + location.search))) {
-  initSupabase().catch(() => {});
+// The session lives in IndexedDB (store.js: authStorage); an older one may still be in localStorage.
+// An account remembered without a session also starts it: the client then reports "signed out".
+if (onlineEnabled && !handleLinkError()) {
+  if (localStorage.getItem(AUTH_KEY) || /access_token=|type=recovery|[?&]code=/.test(location.hash + location.search)) initSupabase().catch(() => {});
+  else {
+    Promise.all([authStorage.getItem(AUTH_KEY), kvGet(UID_KEY).catch(() => null)])
+      .then(([session, uid]) => { if (session || uid || scopeUid) initSupabase().catch(() => {}); })
+      .catch(() => {});
+  }
 }

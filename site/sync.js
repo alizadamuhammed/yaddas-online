@@ -8,6 +8,10 @@ let SYNC_KEY = scopePrefix(scopeUid) + 'sync';
 const DATA_PATH = 'data.json';
 let syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null'); // { repo: 'owner/name', token }
 let syncTimer = null, syncRunning = false, syncAgain = false;
+scopeLoaders.push(uid => {
+  SYNC_KEY = scopePrefix(uid) + 'sync';
+  syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
+});
 
 function bytesToB64(bytes) {
   let bin = '';
@@ -130,12 +134,16 @@ async function runSync() {
       const remote = await fetchRemote();
       if (scopeUid !== scope) return;
       const before = canon(items);
-      items = mergeItems(items, remote.items);
+      // What goes back to GitHub is always everything the repo had plus our changes:
+      // notes moved to an account (movedOut) stay in the repo exactly as they are there,
+      // they are only not shown on the signed-out side any more.
+      const merged = mergeItems(items, remote.items);
+      items = movedOut.size ? merged.filter(i => !movedOut.has(i.id)) : merged;
       saveLocal();
       render();
       if (typeof scheduleCloud === 'function' && canon(items) !== before) scheduleCloud();
-      if (canon(items) === canon(remote.items)) break;      // nothing new to send
-      if (await pushRemote(items, remote.sha)) break;
+      if (canon(merged) === canon(remote.items)) break;      // nothing new to send
+      if (await pushRemote(merged, remote.sha)) break;
       if (attempt >= 3) throw new Error('Başqa cihazla toqquşma, sonra yenidən cəhd ediləcək');
     }
     await uploadPendingFiles(p => p.startsWith('books/'));

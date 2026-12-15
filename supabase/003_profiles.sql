@@ -33,10 +33,19 @@ alter table public.profiles drop constraint if exists profiles_avatar_path_forma
 alter table public.profiles add constraint profiles_avatar_path_format
   check (avatar_path is null or avatar_path = id::text || '/avatar.jpg');
 
--- Display name: no empty string, no leading/trailing spaces, no control characters (line breaks etc.).
+-- Display name: no empty string, no leading/trailing spaces, no control characters (line breaks etc.),
+-- no invisible characters (zero-width space/joiner, direction marks, BOM, Hangul fillers…):
+-- with them "ali" and "al\u200Bi" look the same, so one user could pass for another.
+-- U+FE0F (emoji style selector) stays allowed. The app strips the same list (profile.js: INVISIBLE_RE).
 alter table public.profiles drop constraint if exists profiles_display_name_clean;
+-- Rows saved before this rule: drop the invisible characters (else the constraint cannot be added).
+update public.profiles
+  set display_name = nullif(btrim(regexp_replace(display_name, '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]', '', 'g')), '')
+  where display_name ~ '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]';
 alter table public.profiles add constraint profiles_display_name_clean
-  check (display_name is null or (display_name <> '' and display_name = btrim(display_name) and display_name !~ '[[:cntrl:]]'));
+  check (display_name is null or (
+    display_name <> '' and display_name = btrim(display_name) and display_name !~ '[[:cntrl:]]'
+    and display_name !~ '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]'));
 
 -- Is a username free? For the live check while typing (the unique index still decides).
 -- Signed-in users only: they can read profiles anyway, so this tells them nothing new.
@@ -61,6 +70,10 @@ grant update (username, display_name, avatar_path) on public.profiles to authent
 -- ---------- Storage: avatars ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('avatars', 'avatars', true, 1048576, array['image/jpeg'])   -- 1 MB; the app sends ~20–40 KB
+-- Storage checks only the Content-Type header, not the bytes. The app always re-draws the chosen
+-- picture on a canvas and sends canvas.toBlob('image/jpeg') (profile.js), so what it uploads is a
+-- real JPEG; a hand-made request could still store other bytes under this name. They are served as
+-- image/jpeg from a separate public bucket (no cookies, other origin), so at worst a broken picture.
 on conflict (id) do update
   set public = true,
       file_size_limit = excluded.file_size_limit,

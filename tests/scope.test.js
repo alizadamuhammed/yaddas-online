@@ -203,7 +203,7 @@ test('GitHub bir tərəfə aiddir: hesabsız qeydlərlə birlikdə hesaba keçir
   await D.ctx.close();
 });
 
-test('GitHub hesabsız rejimdə qalanda köçürülən qeydlər oradan silinir və geri qayıtmır', async () => {
+test('GitHub hesabsız rejimdə qalanda köçürülən qeydlər repoda qalır (silinmir), hesabsız tərəfə qayıtmır', async () => {
   const supa = fakeSupabase({ users: user('h@example.com', 'hikmet') });
   const gh = fakeGithub();
   const D = await device(supa, { github: gh });
@@ -220,13 +220,21 @@ test('GitHub hesabsız rejimdə qalanda köçürülən qeydlər oradan silinir v
   await signOut(D.page);
   await D.page.waitForFunction(() => ghState.kind === 'ok' && !syncRunning);
   assert.equal(await D.page.evaluate(() => syncCfg?.repo), 'someone/yaddas-data');
-  assert.deepEqual(await texts(D.page), [], 'the moved note does not come back from GitHub');
-  assert.ok(gh.items().every(i => i.deleted), JSON.stringify(gh.items()));
-  // Signing in again: nothing to offer.
+  assert.deepEqual(await texts(D.page), [], 'the moved note is not shown signed out again');
+  assert.deepEqual(gh.items().map(i => [i.text, !!i.deleted]), [['Köçəcək', false]], 'nothing deleted in GitHub');
+  // A new signed-out note still syncs, and the moved one stays in the repo untouched.
+  await addNote(D.page, 'Hesabsız yeni');
+  await D.page.evaluate(() => runSync());
+  await D.page.waitForFunction(() => ghState.kind === 'ok' && !syncRunning);
+  assert.deepEqual(gh.items().filter(i => !i.deleted).map(i => i.text).sort(), ['Hesabsız yeni', 'Köçəcək']);
+  assert.deepEqual(await texts(D.page), ['Hesabsız yeni']);
+  // Signing in again: only the new note is offered (Cancel), the moved one is in the account.
   D.dialogs.length = 0;
+  D.answers = [false];
   await signIn(D.page, 'h@example.com');
   await idle(D.page);
-  assert.deepEqual(D.dialogs, []);
+  assert.equal(D.dialogs.length, 1);
+  assert.match(D.dialogs[0], /1 qeyd/);
   assert.deepEqual(await texts(D.page), ['Köçəcək']);
   await D.ctx.close();
 });

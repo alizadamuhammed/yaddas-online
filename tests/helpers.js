@@ -115,7 +115,7 @@ function fakeSupabase(opts = {}) {
         if (!list.length) return answer([]);
         const prof = list[0];
         if ('username' in body && !/^[a-z0-9_]{3,20}$/.test(body.username || '')) return err(route, 400, '23514', 'new row for relation "profiles" violates check constraint "profiles_username_format"');
-        if ('display_name' in body && body.display_name != null && (body.display_name.length > 50 || body.display_name !== body.display_name.trim() || !body.display_name || /[\x00-\x1f]/.test(body.display_name)))
+        if ('display_name' in body && body.display_name != null && (body.display_name.length > 50 || body.display_name !== body.display_name.trim() || !body.display_name || /[\x00-\x1f\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]/.test(body.display_name)))
           return err(route, 400, '23514', 'new row for relation "profiles" violates check constraint "profiles_display_name_clean"');
         if ('avatar_path' in body && body.avatar_path != null && body.avatar_path !== prof.id + '/avatar.jpg') return err(route, 400, '23514', 'violates check constraint "profiles_avatar_path_format"');
         if ('username' in body && [...state.users.values()].some(u => u.id !== prof.id && profileOf(u).username.toLowerCase() === body.username.toLowerCase()))

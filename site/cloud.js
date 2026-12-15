@@ -206,16 +206,17 @@ async function doSwitchScope(uid) {
   clearTimeout(cloudTimer);
   itemsLoaded = false;   // until the new account's notes are read, nothing is saved
   scopeUid = uid;
-  if (uid) lsSet(UID_KEY, uid); else localStorage.removeItem(UID_KEY);
   STORE_KEY = scopePrefix(uid) + 'v1';
   SYNC_KEY = scopePrefix(uid) + 'sync';
   syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
-  items = [];
+  items = [];   // what is written while loading lands here and is merged in (loadScope)
   rv = null;   // a review of the other account's cards
   document.querySelectorAll('dialog[open]').forEach(d => { if (d.id !== 'account-dialog') d.close(); });
   render();
-  await loadScope(uid);
+  await saveScopeUid(uid);
+  const more = await loadScope(uid);
   itemsLoaded = true;
+  if (more) { saveLocal(); scheduleCloud(); }
   render();
   setSyncStatus(syncCfg ? 'busy' : 'off');
   if (syncCfg) runSync();
@@ -247,9 +248,19 @@ const GUEST_SYNC_KEY = scopePrefix(null) + 'sync';
 const guestLive = async () => (await readItems(GUEST_KEY)).filter(i => !i.deleted);
 const countable = list => list.filter(i => i.type !== 'session').length;
 
+// Versions before the offer rule kept 'moved-to' (whom the notes were given to) and
+// '<account>.asked': the notes were offered already, so they count as offered now.
+function migrateOfferKeys(guest) {
+  const old = Object.keys(localStorage).filter(k => k === 'yaddas-online.moved-to' || /^yaddas-online\.u\.[^.]+\.asked$/.test(k));
+  if (!old.length) return;
+  if (localStorage.getItem(OFFERED_KEY) == null) lsSet(OFFERED_KEY, guest.reduce((m, i) => Math.max(m, i.updated || 0), 0));
+  for (const k of old) localStorage.removeItem(k);
+}
+
 async function offerDeviceNotes(uid) {
   await flushSaves();
   const guest = await guestLive();
+  migrateOfferKeys(guest);
   const seen = +localStorage.getItem(OFFERED_KEY) || 0;
   const fresh = guest.filter(i => (i.updated || 0) > seen);
   const n = countable(fresh);
@@ -263,14 +274,14 @@ async function offerDeviceNotes(uid) {
 
 // GitHub sync belongs to one side only: the account or the signed-out notes, never both
 // (else the repo would carry notes from one side to the other).
+// Moving NEVER writes to the GitHub repo: no deletion marks, nothing removed. The repo may be
+// shared with another device or with the original app (same data.json), where a deletion
+// mark would delete the user's real notes. Only a note deleted by hand is deleted in GitHub.
 async function moveGuestNotes(uid, list) {
   if (scopeUid !== uid || !list.length) return 0;
   await flushSaves();
   const all = await readItems(GUEST_KEY);
   const ids = new Set(list.map(i => i.id));
-  items = mergeItems(items, list);
-  await saveLocal();
-  if (storeError) { alert('Köçürülmədi: ' + storeError); return 0; }
   const rest = all.filter(i => !ids.has(i.id));
   const guestSync = JSON.parse(localStorage.getItem(GUEST_SYNC_KEY) || 'null');
   let takeGh = false;
@@ -278,19 +289,26 @@ async function moveGuestNotes(uid, list) {
     if (syncCfg?.repo === guestSync.repo) takeGh = true;
     else if (!syncCfg) takeGh = confirm(`Hesabsız rejimdə GitHub sinxronu (${guestSync.repo}) qoşulub. O da hesaba keçsin?\n\n` +
       `“OK”: ${guestSync.repo} bundan sonra bu hesabla sinxronlaşacaq.\n` +
-      '“Cancel”: GitHub hesabsız rejimdə qalır, köçürülən qeydlər oradan silinir (onlar artıq hesabdadır).');
+      '“Cancel”: GitHub hesabsız rejimdə qalır. Köçürülən qeydlər GitHub-da olduğu kimi qalır (heç nə silinmir), ' +
+      'sadəcə bu cihazda hesabsız rejimdə bir daha göstərilmir.');
   }
+  // With GitHub the hand-made deletions go along too, so the repo cannot bring those notes back.
+  items = mergeItems(items, takeGh ? all.filter(i => ids.has(i.id) || i.deleted) : list);
+  await saveLocal();
+  if (storeError) { alert('Köçürülmədi: ' + storeError); return 0; }
   if (takeGh) {
     if (!syncCfg) { syncCfg = guestSync; lsSet(SYNC_KEY, JSON.stringify(syncCfg)); }
     localStorage.removeItem(GUEST_SYNC_KEY);
     localStorage.removeItem(GUEST_SYNC_KEY + '.last');
     await kvSave(GUEST_KEY, { version: 1, items: [] });
-  } else if (guestSync) {
-    // The signed-out side keeps its repo: delete the moved notes there, so they do not come back.
-    const now = Date.now();
-    const gone = list.map(i => ({ id: i.id, type: i.type, deleted: true, created: i.created, updated: Math.max(now, (i.updated || 0) + 1) }));
-    await kvSave(GUEST_KEY, { version: 1, items: [...rest, ...gone] });
   } else {
+    // The signed-out side keeps its repo (if any): remember the moved ids, so its sync
+    // neither shows them again nor deletes them (runSync in sync.js).
+    if (guestSync) {
+      const moved = new Set((await kvGet(MOVED_KEY).catch(() => null)) || []);
+      for (const id of ids) moved.add(id);
+      await kvSave(MOVED_KEY, [...moved]);
+    }
     await kvSave(GUEST_KEY, { version: 1, items: rest });
   }
   render();

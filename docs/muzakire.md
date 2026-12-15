@@ -231,3 +231,71 @@
 ### Səhər istifadəçi üçün
 - SQL Editor-da ardıcıllıq: 001, 002, 003.
 - 003 `avatars` bucket-ini özü yaradır. Dashboard-da əl ilə heç nə etmək lazım deyil.
+
+## 2026-12-15 · Usta · Tənqidçinin Mərhələ 3 tapıntılarına cavab
+
+### KRİTİK 1: köçürmə GitHub-a heç vaxt silinmə yazmır
+- **Yeni qayda:** köçürmə, hesab dəyişməsi və hesabsız/hesab bölgüsü GitHub reposuna heç nə silmir və heç bir silinmə işarəsi yazmır.
+  GitHub-a silinmə yalnız istifadəçi qeydi əl ilə siləndə gedir, orijinal tətbiqdəki kimi.
+- **Seçilən model:** Tənqidçinin birinci təklifi, yəni lokal "çıxarılıb" siyahısı (`yaddas-online.moved`, IndexedDB-də).
+  - "Xeyr" seçiləndə (GitHub hesabsız tərəfdə qalır) köçən id-lər bu siyahıya yazılır, hesabsız siyahıdan isə sadəcə çıxarılır.
+  - Hesabsız tərəfin sinxronu (`runSync`) GitHub-a həmişə `mergeItems(lokal, repo)` göndərir. Bu, repodakı hər şeyin üstəgəl bizim dəyişikliklərimizdir.
+    Siyahıdakı id-lər repoda olduğu kimi qalır, sadəcə ekranda göstərilmir. Deməli, repo heç vaxt qeyd itirmir.
+  - "GitHub da hesaba keçsin" (Bəli) olanda hesabsız tərəfdə əl ilə silinmiş qeydlər də (tombstone-lar) hesaba keçir. Belə olmasa, repo onları geri gətirərdi.
+  - Niyə "GitHub həmişə qeydlərlə köçsün" yox: qismən köçürmədə (yalnız yeni qeydlər) və "Xeyr" cavabında bu mümkün deyil. İstifadəçinin seçimini əlindən almaq lazım gəlir.
+- **Qəbul edilən nəticə:** başqa cihazda eyni repo hesabsız qoşulubsa, o cihazda hesabın GitHub-a düşən qeydləri hesabsız rejimdə də görünə bilər.
+  Bu, silinmə deyil, artıqlıqdır. Heç nə itmir.
+- **Testlər** (`tests/safety.test.js`, KRİTİK):
+  - q2 ssenarisi: PC və telefon eyni repoya qoşulub, üstəlik **orijinal tətbiq** eyni `data.json` ilə işləyir.
+    Orijinal tətbiq test daxilində onun öz qaydası ilə simulyasiya olunur: `mergeItems` + birləşmiş siyahını push etmək.
+  - Nəticə:
+    - repoda bir dənə də `deleted` yoxdur;
+    - orijinalın 3 faktı və "Vacib qeyd" hər yerdə qalır: repoda, orijinal tətbiqdə, PC hesabında və serverdə;
+    - əl ilə silinən qeyd isə orijinala da çatır.
+  - Köhnə tombstone kodu geri qaytarılanda test yıxılır (yoxladım).
+  - `scope.test.js`-dəki köhnə "repoda silinir" testi yeni qaydaya uyğun yenidən yazılıb. Hesabsız sinxron `merged` əvəzinə `items` göndərəndə bu test də yıxılır.
+
+### VACİB 2: keçid və açılış zamanı yazılan qeyd
+- `loadScope` artıq `items = mergeItems(diskdəkilər, yüklənmə zamanı yazılanlar)` edir.
+  `items` hər keçiddə `[]` ilə başlayır, ona görə burada yalnız göstərilən (yeni) tərəfdə yazılanlar olur. Qarışma mümkün deyil.
+- Bir şey birləşdirilibsə, `itemsLoaded`-dən sonra `saveLocal()` (və hesabdırsa `scheduleCloud`) çağırılır.
+- UI-ı bağlamadım. Səbəb: birləşdirmə daha sadədir və istifadəçinin yazdığını heç vaxt rədd etmir.
+- Testlər:
+  - açılışda `startData` 800 ms gecikdirilir, bu vaxt yazılan qeyd və 3 köhnə qeyd qalır;
+  - q1 ssenarisi: çıxış zamanı `kvGet` 800 ms gecikir, qeyd hesabsız tərəfdə qalır və hesaba getmir.
+
+### VACİB 3: dolu localStorage
+- **Xətalar ayrıldı.**
+  - `kvError` qeydlərin IndexedDB-yə yazılmasının xətasıdır.
+  - `lsFailed` uğursuz ayar açarlarının siyahısıdır. Açar yalnız özü uğurla yazılanda siyahıdan çıxır.
+  - Zolaq əvvəl qeyd xətasını, yoxdursa "bəzi ayarlar saxlanılmadı" mesajını göstərir.
+- **Auth sessiyası IndexedDB-də saxlanır.** supabase-js-ə async `auth.storage` adapteri verilib (`authStorage`, store.js).
+  - Köhnə versiyanın localStorage-dəki sessiyası oxunur və ilk yazılışda köçür.
+  - IndexedDB yoxdursa, localStorage istifadə olunur.
+- **Hesab uid-i də IndexedDB-də saxlanır** (`saveScopeUid`). localStorage-dəki surət yalnız köhnə versiyalar üçündür.
+  Açılışda IndexedDB üstündür. `SYNC_KEY` və `syncCfg` artıq scope loader-də yenidən oxunur.
+- **Açılışda Supabase** localStorage-də sessiya olmasa da başladılır, əgər IndexedDB-də sessiya və ya uid varsa.
+- **Test:** localStorage tam doldurulur (orijinal tətbiq kimi), sonra giriş edilir və səhifə yenilənir.
+  Nəticədə istifadəçi hələ daxil olub, qeydlər görünür və ayar xətası qeydlər uğurla yazılandan sonra da göstərilir.
+  - `storage: authStorage` silinəndə test yıxılır.
+  - Uğurlu yazı `lsFailed`-i təmizləyəndə də yıxılır.
+
+### VACİB 4: test əhatəsi (kod sındırılıb yoxlanılıb)
+- `saveLocal`-dakı `if (!itemsLoaded)` silinəndə "açılışda yazılan qeyd" testi yıxılır: boş siyahı köhnə 3 qeydin üstünə yazılır.
+- `readItems`-dəki localStorage birləşməsi silinəndə "köçürmə yarıda qalıb" testi yıxılır.
+  Bu testdə ilk IndexedDB `put`-u QuotaExceededError atır, ona görə köçürmə yarıda qalır.
+
+### XIRDA
+- **5. Bağlanan vərəqə.**
+  - `pagehide` və `visibilitychange: hidden` zamanı, növbədə yazı varsa, son uğurlu yazıdan sonra dəyişən qeydlər sinxron şəkildə `<açar>.recent` (localStorage) açarına yazılır.
+    Hər açar üçün `savedStamps` (id → updated) saxlanır. 500-dən çox dəyişiklik olanda bu edilmir.
+  - Açılışda `readItems` bunu birləşdirir. Növbəti uğurlu yazı açarı silir.
+  - Headless Chromium-da yazı həmişə bitdi, Tənqidçinin itkisi burada təkrarlanmadı. Ona görə test ən pis halı süni yaradır: `kvPut` heç vaxt bitmir.
+    `keepRecent` söndürüləndə test yıxılır.
+- **6.** Köhnə `moved-to` və `u.<uid>.asked` açarları varsa, `guest-offered` hazırkı hesabsız qeydlərin ən böyük `updated`-i olur, köhnə açarlar silinir. Test var.
+- **7.** `display_name`-də görünməz simvollar qadağandır: U+00AD, U+034F, U+061C, U+115F/1160, U+17B4/5, U+180E, U+200B–200F, U+202A–202E, U+2060–2064, U+2066–206F, U+3164, U+FEFF, U+FFA0.
+  - Klient bunları səssizcə atır.
+  - SQL check (003) eyni siyahını yoxlayır. 003 köhnə sətirləri əvvəlcə təmizləyir ki, constraint əlavə oluna bilsin.
+  - U+FE0F (emoji) icazəlidir. ZWJ (U+200D) qadağandır, ona görə ailə emojiləri işləməyəcək. Təqlidə qarşı qorunma daha vacibdir.
+  - SQL testi: 5 yeni pis ad və bir emoji.
+- **8.** Klient artıq canvas → `toBlob('image/jpeg')` istifadə edir. Bucket-də 1 MB limit və yalnız `image/jpeg` icazəsi əvvəldən var idi. Məhdudiyyət 003-də şərh kimi sənədləşdirildi.

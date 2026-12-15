@@ -35,13 +35,15 @@ begin
   exception when check_violation then null;
   end;
   -- display name rules
-  foreach n in array array[1, 2, 3, 4] loop
+  foreach n in array array[1, 2, 3, 4, 5, 6, 7, 8, 9] loop
     begin
-      update public.profiles set display_name = (array['', ' Aysel', E'Ay\nsel', E'Ay\tsel'])[n] where id = auth.uid();
+      update public.profiles set display_name = (array['', ' Aysel', E'Ay\nsel', E'Ay\tsel',
+        U&'Ay\200Bsel', U&'Ay\200Dsel', U&'\FEFFAysel', U&'Ay\202Esel', U&'Ay\3164sel'])[n] where id = auth.uid();
       raise exception 'FAIL: bad display_name % accepted', n;
     exception when check_violation then null;
     end;
   end loop;
+  update public.profiles set display_name = U&'Aysel \2764\FE0F' where id = auth.uid();   -- emoji with FE0F is fine
   update public.profiles set display_name = 'Aysel Məmmədova' where id = auth.uid();
   -- updated_at cannot be set by hand (that it moves is checked below, in a later transaction)
   perform set_config('test.t0', (select updated_at from public.profiles where id = auth.uid())::text, false);
