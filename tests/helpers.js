@@ -30,6 +30,10 @@ function fakeSupabase(opts = {}) {
     users: new Map(Object.entries(opts.users || {})),
     calls: [],
     offline: false,
+    rows: new Map(),     // 'owner|id' -> items row, like the real table
+    seq: 0,
+    files: new Map(),    // 'images/<uid>/<path>' -> { body: Buffer, type }
+    failUpserts: 0,      // answer the next N upserts with 500
   };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Expose-Headers': '*' };
   const json = (route, status, body) => route.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json', 'x-supabase-api-version': '2024-01-01' }, body: JSON.stringify(body) });
@@ -51,7 +55,8 @@ function fakeSupabase(opts = {}) {
     const url = new URL(req.url());
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (state.offline) return route.abort('internetdisconnected');
-    const body = req.postData() ? JSON.parse(req.postData()) : {};
+    const isJson = (req.headers()['content-type'] || '').includes('json');
+    const body = isJson && req.postData() ? JSON.parse(req.postData()) : {};
     state.calls.push({ method: req.method(), path: url.pathname + url.search, body, apikey: req.headers().apikey });
     const p = url.pathname;
     if (p === '/auth/v1/signup') {
@@ -88,6 +93,52 @@ function fakeSupabase(opts = {}) {
       const hit = byToken(req.headers().authorization);
       const rows = hit ? [{ username: hit[1].profileName || hit[1].username, display_name: null, avatar_path: null }] : [];
       return json(route, 200, rows);
+    }
+    if (p === '/rest/v1/items') {
+      const hit = byToken(req.headers().authorization);
+      if (!hit) return err(route, 401, 'PGRST301', 'JWT expired');
+      const uid = hit[1].id;
+      if (req.method() === 'GET') {
+        const q = url.searchParams;
+        const val = (k, op) => { const v = q.get(k); return v && v.startsWith(op + '.') ? v.slice(op.length + 1) : null; };
+        let rows = [...state.rows.values()].filter(r => r.owner === uid);   // RLS
+        if (q.get('owner')) rows = rows.filter(r => r.owner === val('owner', 'eq'));
+        if (val('server_seq', 'gt') != null) rows = rows.filter(r => r.server_seq > +val('server_seq', 'gt'));
+        if (val('server_updated', 'gte') != null) rows = rows.filter(r => Date.parse(r.server_updated) >= Date.parse(val('server_updated', 'gte')));
+        rows.sort((a, b) => a.server_seq - b.server_seq);
+        if (q.get('limit')) rows = rows.slice(0, +q.get('limit'));
+        const cols = (q.get('select') || '*').split(',');
+        return json(route, 200, rows.map(r => cols[0] === '*' ? r : Object.fromEntries(cols.map(c => [c, r[c]]))));
+      }
+      if (req.method() === 'POST') {
+        if (url.searchParams.get('on_conflict') !== 'owner,id') return err(route, 400, 'PGRST', 'expected on_conflict=owner,id');
+        if (state.failUpserts > 0) { state.failUpserts--; return err(route, 500, 'XX000', 'boom'); }
+        for (const r of [].concat(body)) {
+          if ((r.owner ?? uid) !== uid) return err(route, 403, '42501', 'new row violates row-level security policy for table "items"');
+        }
+        for (const r of [].concat(body)) {
+          const key = uid + '|' + r.id;
+          const old = state.rows.get(key);
+          if (old && r.updated < old.updated) continue;   // the trigger keeps the newer copy
+          state.rows.set(key, { owner: uid, id: r.id, type: r.type, data: r.data, updated: r.updated, deleted: !!r.deleted,
+            visibility: old?.visibility || 'private', server_updated: new Date().toISOString(), server_seq: ++state.seq });
+        }
+        return route.fulfill({ status: 201, headers: cors });
+      }
+    }
+    if (p.startsWith('/storage/v1/object/')) {
+      const hit = byToken(req.headers().authorization);
+      if (!hit) return err(route, 400, 'InvalidJWT', 'invalid JWT');
+      const name = decodeURIComponent(p.replace(/^\/storage\/v1\/object\/(authenticated\/)?/, ''));   // images/<uid>/...
+      const [bucket, folder] = name.split('/');
+      if (bucket !== 'images' || folder !== hit[1].id) return err(route, 403, 'Unauthorized', 'new row violates row-level security policy');
+      if (req.method() === 'POST') {
+        state.files.set(name, { body: req.postDataBuffer(), type: req.headers()['content-type'] });
+        return json(route, 200, { Key: name });
+      }
+      const f = state.files.get(name);
+      if (!f) return err(route, 400, 'not_found', 'Object not found');
+      return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': f.type }, body: f.body });
     }
     return err(route, 404, 'not_found', 'no mock for ' + p);
   }
