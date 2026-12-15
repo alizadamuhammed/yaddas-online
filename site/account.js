@@ -60,9 +60,12 @@ function cachedProfile(user) {
 
 // The real profile row. Offline: the last one seen on this device, else nothing
 // (never the name asked for at sign-up: it may have been taken and replaced).
+const PROFILE_COLS = 'username, display_name, avatar_path, updated_at';
 async function fetchProfile(user) {
   try {
-    const { data, error } = await sb.from('profiles').select('username, display_name, avatar_path').eq('id', user.id).maybeSingle();
+    let { data, error } = await sb.from('profiles').select(PROFILE_COLS).eq('id', user.id).maybeSingle();
+    // 003_profiles.sql not run yet: no updated_at column.
+    if (error?.code === '42703') ({ data, error } = await sb.from('profiles').select('username, display_name, avatar_path').eq('id', user.id).maybeSingle());
     if (error) throw error;
     if (data) {
       lsSet(PROFILE_CACHE(user.id), JSON.stringify(data));
@@ -74,12 +77,20 @@ async function fetchProfile(user) {
 
 const accountName = () => account.profile?.username || account.user?.email?.split('@')[0] || '';
 
+// A profile row from the server for the signed-in user (after an edit): show and cache it.
+function setOwnProfile(uid, data) {
+  if (account.user?.id !== uid || !data) return;
+  account.profile = data;
+  lsSet(PROFILE_CACHE(uid), JSON.stringify(data));
+  renderAccount();
+}
+
 // Sign-up asked for one name but the server gave another (it was taken).
 function nameNote() {
   const asked = account.user?.user_metadata?.username;
   const real = account.profile?.username;
   if (!asked || !real || account.profile.loading || asked === real) return '';
-  return `“${asked}” adı artıq tutulmuşdu, sizin istifadəçi adınız “${real}” oldu. Adı dəyişmək tezliklə bu bölmədə mümkün olacaq.`;
+  return `“${asked}” adı artıq tutulmuşdu, sizin istifadəçi adınız “${real}” oldu. Onu aşağıda, “Profili redaktə et” bölməsində dəyişə bilərsiniz.`;
 }
 
 function renderAccount() {
@@ -153,9 +164,9 @@ function setAccMode(mode) {
   $('#acc-submit').textContent = ACC_SUBMIT[mode] || '';
   accForm.password.autocomplete = mode === 'signin' ? 'current-password' : 'new-password';
   if (mode === 'me') {
-    $('#acc-username').textContent = accountName();
     $('#acc-email').textContent = account.user?.email || '';
     $('#acc-name-note').textContent = nameNote();
+    if (typeof renderOwnProfile === 'function') renderOwnProfile();
     if (typeof updateMoveButton === 'function') updateMoveButton();
   }
 }

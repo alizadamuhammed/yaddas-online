@@ -188,3 +188,46 @@
 
 ### Test nəticəsi
 `node --test tests/*.test.js`: 32/32 (2 dəfə ardıcıl). `supabase/test/run.sh` keçir.
+
+## 2026-12-15 · Usta · Mərhələ 3 (Profillər)
+
+### Server: `supabase/003_profiles.sql`
+- **Avatarlar üçün ayrıca PUBLIC bucket `avatars`**: 1 MB limit, yalnız `image/jpeg`. Hər istifadəçinin bir faylı var: `<uid>/avatar.jpg`.
+  - Niyə public, signed URL yox:
+    - profillər onsuz da bütün daxil olmuş istifadəçilərə açıqdır;
+    - dost və axtarış siyahılarında hər şəkil üçün ayrıca signed URL sorğusu lazım olmur;
+    - public ünvan brauzer və CDN tərəfindən keşlənir.
+  - Məhdudiyyət: linki bilən hər kəs (anon da) şəkli görə bilər. uuid təxmin olunmur, şəkil isə özü üçün profil şəklidir. Qeydlərin şəkilləri private `images` bucket-ində qalır.
+  - Policy-lər: select/insert/update/delete yalnız `name = auth.uid() || '/avatar.jpg'` olanda icazəlidir.
+    Select yalnız upsert üçündür, oxuma public URL ilə olur. Başqa ad, başqasının qovluğu və private şəkli avatars-a köçürmək bloklanır.
+- `profiles.updated_at`: trigger ilə yenilənir, əl ilə dəyişdirilə bilmir (column grant). Şəklin ünvanında `?v=<updated_at>` kimi istifadə olunur ki, yeni şəkil köhnə keşdən görünməsin.
+- `avatar_path` check-i dəqiqləşdi: `null` və ya `id || '/avatar.jpg'`. Bu 001-də də dəyişdirildi, çünki 001 hələ heç yerdə işlədilməyib.
+- `display_name`: boş sətir, kənarlarda boşluq və idarəetmə simvolları (sətir keçidi, tab) olmamalıdır. Klient boşluqları özü sıxır.
+- `username_available(name)`: yalnız `authenticated` üçündür, öz adı "boş" sayılır. Canlı yoxlama üçün istifadə olunur. Yekun qərarı unikal indeks verir (23505 → "artıq tutulub").
+  Anon üçün açmadım, çünki qeydiyyatda Mərhələ 1-in fallback qaydası işləyir. Açıq sualı belə bağlayıram.
+- Test: `supabase/test/40_profiles_test.sql` (run.sh-ə əlavə olunub, 003 iki dəfə işlədilir).
+  Neqativ yoxlamalar: avatars update-də `with check (true)` olanda "FAIL: moved own avatar onto B", insert-də qovluq yoxlaması olanda "FAIL: other file name in avatars" ilə yıxılır.
+  Qəbul etdiyim nüans: A öz avatarını öz private `images` qovluğuna köçürə bilər (images policy-si buna icazə verir). Bu zərərsizdir.
+
+### Klient: `site/profile.js`
+- **"👤 Hesab" pəncərəsi:**
+  - profil kartı: şəkil (yoxdursa, rəngli hərf), görünən ad, @ad və statistika ("N fakt · N material · N sual · N təkrar");
+  - "Profili redaktə et" bölməsi: şəkil seç/sil, istifadəçi adı (canlı yoxlama: format, sonra 400 ms sonra RPC), görünən ad.
+- **Statistika lokal qeydlərdən hesablanır.** Hesabın qeydləri serverin surətidir, ona görə əlavə sorğu lazım deyil.
+  Başqasının statistikası (dostlar üçün) Mərhələ 4-də RPC ilə olacaq. Gizli qeydlərin sayını yalnız dostlara göstərmək olar, bu hələ qərar verilməyib.
+- **Şəkil:** mərkəzdən kəsilmiş kvadrat, 256 px, JPEG 0.85 (test: 900×600 PNG → 256×256, 40 KB-dan az).
+  - Yükləmə cloud.js-dəki `storageFetch` ilə olur (`x-upsert`), sonra `avatar_path` yazılır. Bu həm də `updated_at`-i, yəni şəklin ünvanını yeniləyir.
+  - Silmə zamanı əvvəl profil təmizlənir, sonra fayl silinir. Səbəb: arxasında fayl olmayan yol qırıq şəkil göstərərdi.
+- **Ad dəyişəndə** `auth.updateUser({ data: { username } })` da çağırılır. Belə olmasa, Mərhələ 1-in "ad tutulmuşdu" qeydi yanlış yerə çıxardı.
+- **Xətalar Azərbaycanca göstərilir:** tutulmuş ad, format, internet, 003 işlədilməyib (42703/PGRST202), bucket yoxdur, fayl şəkil deyil.
+  `fetchProfile` `updated_at` olmayan köhnə bazada da işləyir (42703 olanda yenidən sorğu göndərir).
+- **Mərhələ 4 üçün hazırdır:** `profileCard(p, { stats, size, onclick })`, `avatarEl(p, size)`, `getProfile({ id | username })`.
+
+### Testlər
+- `tests/profile.test.js` (5 test): ad dəyişmə (tutulmuş, format, uğurlu, keş, metadata), görünən ad (oflayn xəta daxil), şəkil (ölçü, yol, `?v=`, yeni ünvan, silmə), bucket/003 yoxdur, statistika və başqasının kartı.
+- Saxta Supabase: profiles PATCH (check və unikallıq), RPC, avatars bucket, public GET, DELETE.
+- Ümumi nəticə: `node --test tests/*.test.js` 37/37 (2 dəfə ardıcıl). `supabase/test/run.sh`: hamısı keçir.
+
+### Səhər istifadəçi üçün
+- SQL Editor-da ardıcıllıq: 001, 002, 003.
+- 003 `avatars` bucket-ini özü yaradır. Dashboard-da əl ilə heç nə etmək lazım deyil.

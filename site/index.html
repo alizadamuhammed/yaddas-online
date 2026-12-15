@@ -525,9 +525,27 @@
       <p data-acc="signin"><button type="button" id="acc-forgot" class="link">Parolu unutmusunuz?</button></p>
       <p data-acc="reset"><button type="button" id="acc-back" class="link">← Girişə qayıt</button></p>
       <div data-acc="me" class="acc-me">
-        <p><span class="muted">İstifadəçi adı:</span> <b id="acc-username"></b></p>
-        <p><span class="muted">Email:</span> <span id="acc-email"></span></p>
+        <div id="acc-card"></div>
         <p id="acc-name-note" class="hint"></p>
+        <details id="acc-edit">
+          <summary>Profili redaktə et</summary>
+          <div class="acc-edit">
+            <div class="acc-avatar-row">
+              <label class="filebtn small"><span id="acc-avatar-label">🖼 Şəkil seç</span><input type="file" id="acc-avatar-input" accept="image/*" hidden></label>
+              <button type="button" id="acc-avatar-del" class="small" hidden>Şəkli sil</button>
+            </div>
+            <label>İstifadəçi adı
+              <input id="acc-new-username" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20">
+              <span id="acc-uname-hint" class="muted small-note">3–20 simvol: kiçik latın hərfləri, rəqəm və _</span>
+            </label>
+            <label>Görünən ad
+              <input id="acc-display" type="text" maxlength="50" placeholder="məs. Aysel Məmmədova">
+              <span class="muted small-note">Başqalarına istifadəçi adının yanında görünür. Boş qala bilər.</span>
+            </label>
+            <button type="button" id="acc-save-profile" class="primary">Profili yadda saxla</button>
+          </div>
+        </details>
+        <p><span class="muted">Email:</span> <span id="acc-email"></span></p>
         <button type="button" id="acc-move" hidden></button>
       </div>
       <p id="acc-msg" class="msg" role="status"></p>
@@ -555,6 +573,7 @@
   <script src="books.js"></script>
   <script src="account.js"></script>
   <script src="cloud.js"></script>
+  <script src="profile.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

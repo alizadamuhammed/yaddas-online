@@ -633,3 +633,19 @@ label.menu-item { cursor: pointer; display: flex; align-items: center; }
 .store-warn[hidden] { display: none; }
 .store-warn button { background: #fff; color: var(--danger); border: 0; border-radius: 6px; padding: 3px 10px; }
 #acc-move { justify-self: start; margin-top: 6px; }
+
+/* Profiles */
+.avatar { --size: 40px; position: relative; flex: none; width: var(--size); height: var(--size); border-radius: 50%; overflow: hidden;
+  display: inline-grid; place-items: center; background: hsl(var(--h, 212) 45% 55%); color: #fff; font-weight: 700; font-size: calc(var(--size) * .45); }
+.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.avatar.has-img img { opacity: 1; }
+.profile-card { display: flex; align-items: center; gap: 12px; text-align: left; min-width: 0; }
+button.profile-card { width: 100%; background: var(--card); }
+.pc-text { display: grid; gap: 1px; min-width: 0; }
+.pc-name { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-user, .pc-stats { color: var(--muted); font-size: .85rem; }
+#acc-edit summary { cursor: pointer; color: var(--accent); margin: 6px 0; }
+.acc-edit { display: grid; gap: 10px; margin-bottom: 8px; }
+.acc-avatar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#acc-uname-hint.bad { color: var(--danger); }
+#acc-uname-hint.good { color: var(--used); }

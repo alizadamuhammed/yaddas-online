@@ -84,7 +84,7 @@ function setStoreError(err) {
   const bar = document.getElementById('store-warn');
   if (bar) {
     bar.hidden = !text;
-    bar.querySelector('span').textContent = text ? text + ' Səhifəni bağlamayın: yedək çıxarın (☰ → Yedək) və ya yer boşaldın.' : '';
+    bar.querySelector('span').textContent = text ? text + ' Səhifəni bağlamayın: yedək çıxarın (☰ → Ayarlar → Yedəklə) və ya yer boşaldın.' : '';
   }
   if (typeof renderSyncPill === 'function') renderSyncPill();
 }

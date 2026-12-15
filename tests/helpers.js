@@ -48,6 +48,8 @@ function fakeSupabase(opts = {}) {
     access_token: 'fake-access-' + u.id, token_type: 'bearer', expires_in: 3600,
     expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'fake-refresh-' + u.id, user: userObj(email, u),
   });
+  // Each user's profiles row, made on first use (the sign-up trigger in the real database).
+  const profileOf = u => (u.profile ??= { id: u.id, username: u.profileName || u.username, display_name: null, avatar_path: null, updated_at: '2026-12-15T00:00:00.000Z' });
   const byToken = auth => [...state.users.entries()].find(([, u]) => auth === 'Bearer fake-access-' + u.id);
 
   async function handler(route) {
@@ -83,7 +85,8 @@ function fakeSupabase(opts = {}) {
     if (p === '/auth/v1/user') {
       const hit = byToken(req.headers().authorization);
       if (!hit) return err(route, 401, 'bad_jwt', 'invalid JWT');
-      if (req.method() === 'PUT') hit[1].password = body.password;
+      if (req.method() === 'PUT' && body.password) hit[1].password = body.password;
+      if (req.method() === 'PUT' && body.data?.username) hit[1].username = body.data.username;
       return json(route, 200, userObj(...hit));
     }
     if (p === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
@@ -91,8 +94,41 @@ function fakeSupabase(opts = {}) {
     if (p === '/rest/v1/profiles') {
       if (state.profileDelay) await new Promise(r => setTimeout(r, state.profileDelay));
       const hit = byToken(req.headers().authorization);
-      const rows = hit ? [{ username: hit[1].profileName || hit[1].username, display_name: null, avatar_path: null }] : [];
-      return json(route, 200, rows);
+      if (!hit) return err(route, 401, 'PGRST301', 'JWT expired');
+      const q = url.searchParams;
+      const eq = k => (q.get(k) || '').replace(/^eq\./, '');
+      const asObject = (req.headers().accept || '').includes('vnd.pgrst.object');
+      const cols = (q.get('select') || '*').split(',').map(c => c.trim());
+      if (state.noProfileUpdatedAt && cols.includes('updated_at')) return err(route, 400, '42703', 'column profiles.updated_at does not exist');
+      const pick = r => (cols[0] === '*' ? r : Object.fromEntries(cols.map(c => [c, r[c]])));
+      const answer = list => {
+        if (!asObject) return json(route, 200, list.map(pick));
+        if (list.length !== 1) return err(route, 406, 'PGRST116', 'JSON object requested, multiple (or no) rows returned');
+        return json(route, 200, pick(list[0]));
+      };
+      let list = [...state.users.values()].map(profileOf);
+      if (q.get('id')) list = list.filter(r => r.id === eq('id'));
+      if (q.get('username')) list = list.filter(r => r.username === eq('username'));
+      if (req.method() === 'GET') return answer(list);
+      if (req.method() === 'PATCH') {
+        list = list.filter(r => r.id === hit[1].id);   // RLS: own row only
+        if (!list.length) return answer([]);
+        const prof = list[0];
+        if ('username' in body && !/^[a-z0-9_]{3,20}$/.test(body.username || '')) return err(route, 400, '23514', 'new row for relation "profiles" violates check constraint "profiles_username_format"');
+        if ('display_name' in body && body.display_name != null && (body.display_name.length > 50 || body.display_name !== body.display_name.trim() || !body.display_name || /[\x00-\x1f]/.test(body.display_name)))
+          return err(route, 400, '23514', 'new row for relation "profiles" violates check constraint "profiles_display_name_clean"');
+        if ('avatar_path' in body && body.avatar_path != null && body.avatar_path !== prof.id + '/avatar.jpg') return err(route, 400, '23514', 'violates check constraint "profiles_avatar_path_format"');
+        if ('username' in body && [...state.users.values()].some(u => u.id !== prof.id && profileOf(u).username.toLowerCase() === body.username.toLowerCase()))
+          return err(route, 409, '23505', 'duplicate key value violates unique constraint "profiles_username_lower_idx"');
+        Object.assign(prof, body, { updated_at: new Date(Math.max(Date.now(), Date.parse(prof.updated_at) + 1)).toISOString() });
+        return answer([prof]);
+      }
+    }
+    if (p === '/rest/v1/rpc/username_available') {
+      const hit = byToken(req.headers().authorization);
+      if (!hit) return err(route, 401, 'PGRST301', 'JWT expired');
+      const name = String(body.name || '').trim().toLowerCase();
+      return json(route, 200, ![...state.users.values()].some(u => u.id !== hit[1].id && profileOf(u).username === name));
     }
     if (p === '/rest/v1/items') {
       const hit = byToken(req.headers().authorization);
@@ -127,16 +163,29 @@ function fakeSupabase(opts = {}) {
         return route.fulfill({ status: 201, headers: cors });
       }
     }
+    if (p.startsWith('/storage/v1/object/public/')) {   // public buckets: no token needed
+      const name = decodeURIComponent(p.replace(/^\/storage\/v1\/object\/public\//, ''));
+      const f = name.startsWith('avatars/') && state.files.get(name);
+      if (!f) return err(route, 400, 'not_found', 'Object not found');
+      return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': f.type }, body: f.body });
+    }
     if (p.startsWith('/storage/v1/object/')) {
       const hit = byToken(req.headers().authorization);
       if (!hit) return err(route, 400, 'InvalidJWT', 'invalid JWT');
-      const name = decodeURIComponent(p.replace(/^\/storage\/v1\/object\/(authenticated\/)?/, ''));   // images/<uid>/...
+      const name = decodeURIComponent(p.replace(/^\/storage\/v1\/object\/(authenticated\/)?/, ''));   // <bucket>/<uid>/...
       const [bucket, folder] = name.split('/');
-      if (bucket !== 'images' || folder !== hit[1].id) return err(route, 403, 'Unauthorized', 'new row violates row-level security policy');
-      if (state.noBucket) return json(route, 400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' });
+      const uid = hit[1].id;
+      const allowed = bucket === 'images' ? folder === uid : bucket === 'avatars' ? name === `avatars/${uid}/avatar.jpg` : false;
+      if (!allowed) return err(route, 403, 'Unauthorized', 'new row violates row-level security policy');
+      if (state.noBucket || (bucket === 'avatars' && state.noAvatarBucket)) return json(route, 400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' });
       if (req.method() === 'POST') {
+        if (bucket === 'avatars' && req.headers()['content-type'] !== 'image/jpeg') return json(route, 400, { statusCode: '415', error: 'invalid_mime_type', message: 'mime type not supported' });
         state.files.set(name, { body: req.postDataBuffer(), type: req.headers()['content-type'] });
         return json(route, 200, { Key: name });
+      }
+      if (req.method() === 'DELETE') {
+        state.files.delete(name);
+        return json(route, 200, { message: 'Successfully deleted' });
       }
       const f = state.files.get(name);
       if (!f) return err(route, 400, 'not_found', 'Object not found');

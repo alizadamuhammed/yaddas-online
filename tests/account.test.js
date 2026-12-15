@@ -74,7 +74,7 @@ test('qeydiyyat (email təsdiqi olmadan): daxil olur, başlıqda ad, sessiya yad
   assert.ok(keys.includes('yaddas-online.auth'), keys.join(','));
   assert.ok(keys.every(k => k.startsWith('yaddas-online.')), 'all keys prefixed: ' + keys.join(','));
   assert.equal(await page.locator('#acc-title').textContent(), 'Hesab');
-  assert.equal(await page.locator('#acc-username').textContent(), 'aysel_m');
+  assert.equal(await page.locator('#acc-card .pc-user').textContent(), '@aysel_m');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -253,7 +253,7 @@ test('profil gec gəlir: ad dərhal metadata-dan, gec gələn profil çıxışda
   await openAccount(page);
   await fill(page, { email: 'd@example.com', password: 'secret1' });
   await page.locator('#btn-account').waitFor({ state: 'visible', timeout: 1000 });
-  assert.equal(await page.locator('#acc-username').textContent(), 'dilan', 'filled before the profile arrives');
+  assert.equal(await page.locator('#acc-card .pc-user').textContent(), '@dilan', 'filled before the profile arrives');
   await page.click('#acc-signout');
   await page.locator('#btn-account').waitFor({ state: 'hidden' });
   await page.waitForTimeout(2000);   // the slow profile answer arrives now
