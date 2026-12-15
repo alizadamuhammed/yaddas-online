@@ -130,6 +130,7 @@ function pickCard(c) {
   card.append(el('p', { className: 'pick-text' }, c.text || ''));
   if (c.tags?.length) card.append(el('div', { className: 'pick-tags' },
     ...c.tags.map(t => { const s = el('span', { className: 'tag' }, '#' + t); s.style.cssText = tagStyle(t); return s; })));
+  if (c.note) card.append(el('p', { className: 'pick-text muted' }, c.note));
   if (c.check) card.append(el('p', { className: 'pick-check' }, '⚠ ' + c.check));
   if (mark === 'drop') card.append(el('button', { type: 'button', className: 'pick-why-show', onclick: () => openWhy(c, false) },
     pickWhy[c.id] ? 'Niyə: ' + pickWhy[c.id] + '  ✎' : '✎ Səbəb yaz'));
@@ -186,6 +187,25 @@ function openPack(data) {
   $('#pick-list').scrollTop = 0;
 }
 
+// A pack card as a record. The pack's warning (`check`) goes into the note, after the card's own note:
+// it is exactly what must not be lost ("not proven"). Where the card came from (pack, question group,
+// and the original question if the pack has it) is kept in `fromPack`.
+function packRecord(c, pk, paths, stamp) {
+  const g = (pk.groups || []).find(x => String(x.key) === String(c.group));
+  const note = [String(c.note || '').trim(), c.check ? '⚠ ' + String(c.check).trim() : ''].filter(Boolean).join('\n');
+  const fromPack = { id: pk.id, title: pk.title || '' };
+  if (c.group != null && c.group !== '') fromPack.group = String(c.group);
+  if (g?.title) fromPack.groupTitle = g.title;
+  for (const k of ['question', 'answer', 'comment']) if (g?.[k]) fromPack[k] = String(g[k]);
+  const rec = {
+    id: c.id, type: c.type || 'fact', text: c.text || '', answer: c.answer || '', tags: c.tags || [],
+    source: c.source || '', note, link: c.link || '', star: false, images: paths,
+    fromPack, created: stamp, updated: stamp,
+  };
+  if (c.prompt) rec.prompt = String(c.prompt);
+  return rec;
+}
+
 async function savePick() {
   const chosen = pack.items.filter(c => pickMarks[c.id] === 'keep' && !inNotes(c.id));
   if (!chosen.length) return;
@@ -201,11 +221,7 @@ async function savePick() {
       await putImageRec({ path: p, blob, pending: true, sent: [] });
       paths.push(p);
     }
-    add.push({
-      id: c.id, type: c.type || 'fact', text: c.text || '', answer: c.answer || '', tags: c.tags || [],
-      source: c.source || '', note: c.note || '', link: c.link || '', star: false, images: paths,
-      created: now + i, updated: now + i,   // keep the pack's order among "newest first"
-    });
+    add.push(packRecord(c, pack, paths, now + i));   // now + i keeps the pack's order among "newest first"
   }
   items = mergeItems(items, add);
   changed();

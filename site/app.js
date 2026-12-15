@@ -344,6 +344,18 @@ function render() {
     : 'Heç nə tapılmadı.';
 }
 
+// Where a pack card came from: the pack, its question group and, if the pack had it, the question itself.
+function fromPackView(fp) {
+  const box = el('div', { className: 'from-pack' },
+    el('p', { className: 'muted', textContent: '📦 ' + [fp.title || fp.id, fp.groupTitle].filter(Boolean).join(' · ') }));
+  if (fp.question) box.append(el('details', {},
+    el('summary', { textContent: 'Orijinal sual' }),
+    el('p', { textContent: fp.question }),
+    fp.answer ? el('p', {}, el('b', { textContent: 'Cavab: ' }), fp.answer) : null,
+    fp.comment ? el('p', { className: 'muted' }, el('b', { textContent: 'Şərh: ' }), fp.comment) : null));
+  return box;
+}
+
 function renderItem(it, words = [], { inDialog = false, mode = 'list' } = {}) {
   if (it.type === 'question' && mode !== 'related') return renderQuestion(it, words, { inDialog });
   const li = el('li', { className: 'item ' + it.type, tabIndex: 0 });
@@ -389,6 +401,8 @@ function renderItem(it, words = [], { inDialog = false, mode = 'list' } = {}) {
   if (metaEl.childNodes.length) li.append(metaEl);
 
   if (it.note) li.append(el('p', { className: 'note' }, highlighted(it.note, words)));
+  if (mode === 'view' && it.type === 'fact' && it.prompt) li.append(el('p', { className: 'prompt-view' }, el('b', { textContent: 'Təkrar sualı: ' }), it.prompt));
+  if (mode === 'view' && it.fromPack) li.append(fromPackView(it.fromPack));
   if (it.images?.length) li.append(el('div', { className: 'thumbs' },
     ...it.images.map(p => thumb(p, { onclick: e => { e.stopPropagation(); openLightbox(p); } }))));
   if (it.tags?.length) li.append(el('div', { className: 'tags' }, ...it.tags.map(t => tagChip(t, { on: state.tags.has(t) }))));

@@ -296,7 +296,7 @@ function reviewCardView() {
     if (rv.timedOut) card.append(el('p', { className: 'timeout', textContent: '⏱ Vaxt bitdi: bilmədin sayıldı' }));
     const meta = [it.source, ...(it.tags || []).map(t => '#' + t)].filter(Boolean).join(' · ');
     if (meta) card.append(el('p', { className: 'meta', textContent: meta }));
-    if (it.note) card.append(el('p', { className: 'note', textContent: it.note }));
+    if (it.note) card.append(el('p', { className: 'note' + (it.note.includes('⚠') ? ' warn' : ''), textContent: it.note }));
     if (it.images?.length) card.append(el('div', { className: 'thumbs' },
       ...it.images.map(p => thumb(p, { onclick: e => { e.stopPropagation(); openLightbox(p); } }))));
   } else {
