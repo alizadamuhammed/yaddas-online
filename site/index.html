@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f5d8a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Yaddaş+">
+  <title>Yaddaş dəftəri (online)</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="titlebar">
+      <h1 id="page-title">Bu gün</h1>
+      <div class="top-actions">
+        <button id="btn-sync" class="sync" data-state="off" title="İndi sinxronlaşdır">Sinxron deyil</button>
+        <button id="btn-menu" class="icon-btn menu-btn" title="Daha çox" aria-label="Menyu">☰<span class="dot" id="menu-dot" hidden></span></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="home" hidden></section>
+
+    <div id="browse">
+      <section class="toolbar">
+        <div class="search-box">
+          <span class="search-ico" aria-hidden="true">⌕</span>
+          <input type="search" id="search" placeholder="Axtar…" autocomplete="off">
+        </div>
+        <button id="btn-filter" class="filter-btn" title="Filtr və sıralama">⚲ Filtr<span class="fcount" id="filter-count" hidden></span></button>
+        <button id="btn-add" class="primary" aria-label="Yeni qeyd">+ <span>Yeni</span></button>
+      </section>
+
+      <div id="active-tags"></div>
+      <div class="list-bar">
+        <span id="result-info"></span>
+        <span class="spacer"></span>
+        <button id="btn-shuffle" class="icon-btn" title="Qarışdır: siyahını təsadüfi düz">🔀</button>
+        <button id="btn-answers" class="icon-btn" title="Cavabları göstər">👁</button>
+      </div>
+      <ul id="list" class="list"></ul>
+      <p id="empty" class="empty" hidden></p>
+    </div>
+
+    <section id="drafts" hidden>
+      <div class="quick">
+        <textarea id="draft-input" rows="3" placeholder="Ağlınıza gələni tez yazın: sonra fakta, materiala və ya suala çevirərsiniz…"></textarea>
+        <button type="button" id="btn-draft-add" class="primary">+ Qaralamaya at</button>
+      </div>
+      <div id="draft-filters" class="filters"></div>
+      <ul id="draft-list" class="list"></ul>
+      <p id="draft-empty" class="empty" hidden></p>
+    </section>
+
+    <section id="review" hidden></section>
+    <section id="library" hidden></section>
+  </main>
+
+
+  <!-- Filters and sort (bottom sheet on phones) -->
+  <dialog id="filter-sheet">
+    <div class="sheet-body">
+      <div class="sheet-head"><h2>Filtr və sıralama</h2><span class="spacer"></span>
+        <button type="button" id="btn-filter-close" class="primary small">Hazır</button></div>
+      <div class="fs-row"><span class="fs-label">Sıralama</span>
+        <select id="sort">
+          <option value="new">Ən yeni əvvəldə</option>
+          <option value="old">Ən köhnə əvvəldə</option>
+          <option value="edited">Son dəyişən</option>
+          <option value="az">A–Z</option>
+          <option value="shuffle">Qarışıq</option>
+        </select>
+      </div>
+      <div class="fs-row"><span class="fs-label">Göstər</span>
+        <button id="btn-star" class="chip" title="Yalnız ulduzlular">★ Yalnız ulduzlular</button>
+        <select id="filter-qtype" hidden>
+          <option value="all">NHN + Xəmsə</option>
+          <option value="nhn">Yalnız NHN</option>
+          <option value="xemse">Yalnız Xəmsə</option>
+        </select>
+        <select id="filter-qstatus" hidden>
+          <option value="all">Bütün statuslar</option>
+          <option value="idea">İdeya</option>
+          <option value="work">İşlənir</option>
+          <option value="ready">Hazır</option>
+          <option value="played">Oynanılıb</option>
+        </select>
+        <select id="filter-used" hidden>
+          <option value="all">Hamısı</option>
+          <option value="unused">İstifadə olunmayıb</option>
+          <option value="used">Sualda istifadə olunub</option>
+        </select>
+      </div>
+      <div class="fs-label">Teqlər <span class="muted">(bir neçəsini seçsəniz, hamısı olanlar)</span></div>
+      <div id="tag-cloud"></div>
+      <div class="fs-tools">
+        <button id="btn-sources" class="chip">📚 Mənbələrə görə</button>
+        <button id="btn-random" class="chip" title="Təsadüfi qeyd göstər">🎲 Təsadüfi qeyd</button>
+        <button id="btn-tags" class="chip" title="Teqlərin adını dəyiş, birləşdir, sil"># Teqləri idarə et</button>
+      </div>
+      <menu>
+        <button type="button" id="btn-filter-clear" class="danger">Təmizlə</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-filter-show" class="primary"></button>
+      </menu>
+    </div>
+  </dialog>
+
+  <!-- ☰ menu -->
+  <dialog id="menu-sheet">
+    <div class="sheet-body">
+      <div class="sheet-head"><h2>Daha çox</h2><span class="spacer"></span>
+        <button type="button" id="btn-menu-close" class="icon-btn" aria-label="Bağla">✕</button></div>
+      <div class="menu-list">
+        <button class="menu-item" data-go="draft"><span class="mi">📝</span><span>Qaralama</span><span class="badge soft" id="count-draft"></span></button>
+        <button class="menu-item" data-go="books"><span class="mi">📚</span><span>Kitablar</span><span class="count" id="count-books"></span></button>
+        <button class="menu-item" data-go="tags"><span class="mi">#</span><span>Teqləri idarə et</span></button>
+        <label class="menu-item filebtn" id="pack-label"><span class="mi">📦</span><span>Kart paketini aç (seçərək əlavə et)</span>
+          <input type="file" id="file-pack" accept="application/json,.json" hidden></label>
+        <button class="menu-item" id="btn-friends"><span class="mi">👥</span><span>Dostların qeydləri</span><span class="badge soft" id="count-friends"></span></button>
+        <button class="menu-item" data-go="settings" id="btn-settings"><span class="mi">⚙</span><span>Ayarlar, sinxronizasiya, yedək</span></button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Bottom navigation -->
+  <nav class="bottom-nav" aria-label="Bölmələr">
+    <button class="nav-btn" data-type="home"><span class="ni">🏠</span><span class="nl">Bu gün</span></button>
+    <button class="nav-btn" data-type="fact"><span class="ni">💡</span><span class="nl">Faktlar</span></button>
+    <button class="nav-btn" data-type="quote"><span class="ni">📖</span><span class="nl">Materiallar</span></button>
+    <button class="nav-btn" data-type="question"><span class="ni">❓</span><span class="nl">Suallar</span></button>
+    <button class="nav-btn" data-type="review"><span class="ni">🔁</span><span class="nl">Təkrar</span><span class="badge" id="count-review"></span></button>
+  </nav>
+
+  <!-- Add / edit a record -->
+  <dialog id="editor">
+    <form id="form" method="dialog">
+      <h2 id="form-title">Yeni fakt</h2>
+      <div class="label-row">
+        <label for="f-text" data-only="fact">Mətn / sual</label>
+        <label for="f-text" data-only="quote">Mətn</label>
+        <button type="button" id="btn-ocr" class="small">📷 Şəkildən mətn</button>
+      </div>
+      <textarea id="f-text" name="text" rows="5" required></textarea>
+      <div id="similar" class="similar" hidden></div>
+      <label data-only="fact">Cavab <span class="muted">(doldursanız, fakt təkrar üçün karta çevrilir)</span>
+        <input name="answer" type="text" autocomplete="off">
+      </label>
+      <div class="row">
+        <label>Mənbə <span class="muted" data-only="quote">(kitab, məqalə)</span>
+          <input name="source" type="text" list="source-suggestions" autocomplete="off">
+          <datalist id="source-suggestions"></datalist>
+        </label>
+        <label data-only="quote">Müəllif
+          <input name="author" type="text">
+        </label>
+        <label data-only="quote" class="narrow">Səhifə
+          <input name="page" type="text" inputmode="numeric">
+        </label>
+      </div>
+      <p id="from-book" class="hint from-book" hidden></p>
+      <p id="prefill-note" class="hint" hidden>Əvvəlki kitabdan dolduruldu · <button type="button" id="btn-clear-prefill" class="link">təmizlə</button></p>
+      <div class="field">Teqlər
+        <input name="tags" type="hidden" data-tagpick>
+      </div>
+      <label>Qeyd <span class="muted" data-only="quote">(sual ideyası)</span>
+        <textarea name="note" rows="2"></textarea>
+      </label>
+      <label>Link <span class="muted">(Vikipediya və s.)</span>
+        <input name="link" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+      </label>
+      <div class="images-row">
+        <div id="draft-images" class="thumbs"></div>
+        <label class="filebtn small"><span id="image-label">🖼 Şəkil əlavə et</span>
+          <input type="file" id="image-input" accept="image/*" multiple hidden>
+        </label>
+      </div>
+      <label class="check"><input name="star" type="checkbox"> ★ Vacib (ulduzlu)</label>
+      <label class="check" data-only="quote"><input name="used" type="checkbox"> Bu material sualda istifadə olunub</label>
+      <div id="related" class="related" hidden><b>Əlaqəli qeydlər</b><div id="related-list"></div></div>
+      <menu>
+        <button type="button" id="btn-delete" class="danger" hidden>Sil</button>
+        <button type="button" id="btn-to-question" hidden>✍ Bundan sual yaz</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-cancel">Ləğv et</button>
+        <button type="submit" class="primary">Yadda saxla</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- NHN question / Xəmsə theme -->
+  <dialog id="q-dialog">
+    <form id="q-form">
+      <h2 id="q-title">Yeni sual</h2>
+      <div class="seg qtype-seg">
+        <label><input type="radio" name="qtype" value="nhn" checked> NHN</label>
+        <label><input type="radio" name="qtype" value="xemse"> Xəmsə (mövzu)</label>
+      </div>
+      <p id="q-from" class="hint from-book" hidden></p>
+      <label data-q="nhn">Sual <textarea name="text" rows="5"></textarea></label>
+      <label data-q="nhn">Cavab <input name="answer" type="text" autocomplete="off"></label>
+      <label data-q="nhn">Qəbul olunur <input name="accept" type="text" autocomplete="off"></label>
+      <label data-q="nhn">Qəbul olunmur <input name="reject" type="text" autocomplete="off"></label>
+      <label data-q="xemse">Mövzu <input name="theme" type="text" autocomplete="off" placeholder="Mövzunun adı"></label>
+      <div data-q="xemse" class="xemse-edit">
+        <div class="xrow"><b>10</b><textarea name="q0" rows="2" placeholder="Sual"></textarea><input name="a0" type="text" placeholder="Cavab"></div>
+        <div class="xrow"><b>20</b><textarea name="q1" rows="2" placeholder="Sual"></textarea><input name="a1" type="text" placeholder="Cavab"></div>
+        <div class="xrow"><b>30</b><textarea name="q2" rows="2" placeholder="Sual"></textarea><input name="a2" type="text" placeholder="Cavab"></div>
+        <div class="xrow"><b>40</b><textarea name="q3" rows="2" placeholder="Sual"></textarea><input name="a3" type="text" placeholder="Cavab"></div>
+        <div class="xrow"><b>50</b><textarea name="q4" rows="2" placeholder="Sual"></textarea><input name="a4" type="text" placeholder="Cavab"></div>
+      </div>
+      <label>Şərh <textarea name="comment" rows="3"></textarea></label>
+      <label>Mənbə(lər) <textarea name="sources" rows="2"></textarea></label>
+      <label>Link <input name="link" type="url" inputmode="url" placeholder="https://…" autocomplete="off"></label>
+      <div class="field">Teqlər
+        <input name="tags" type="hidden" data-tagpick>
+      </div>
+      <div class="row">
+        <label>Status
+          <select name="status">
+            <option value="idea">İdeya</option>
+            <option value="work">İşlənir</option>
+            <option value="ready">Hazır</option>
+            <option value="played">Oynanılıb</option>
+          </select>
+        </label>
+        <label>Harada oynanılıb <input name="venue" type="text" autocomplete="off" placeholder="turnir, tarix"></label>
+      </div>
+      <label class="check"><input name="star" type="checkbox"> ★ Vacib (ulduzlu)</label>
+      <div id="q-related" class="related" hidden><b>Əlaqəli qeydlər</b><div id="q-related-list"></div></div>
+      <menu>
+        <button type="button" id="btn-q-delete" class="danger" hidden>Sil</button>
+        <button type="button" id="btn-q-copy">📋 Kopyala</button>
+        <span id="q-copy-msg" class="muted"></span>
+        <span class="spacer"></span>
+        <button type="button" id="btn-q-cancel">Ləğv et</button>
+        <button type="submit" class="primary">Yadda saxla</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- One review from the archive -->
+  <dialog id="session-dialog">
+    <form>
+      <h2 id="session-title"></h2>
+      <div id="session-info"></div>
+      <ul id="session-results" class="session-results"></ul>
+      <menu>
+        <button type="button" id="btn-session-delete" class="danger">Sil</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-session-close">Bağla</button>
+        <button type="button" id="btn-session-missed"></button>
+        <button type="button" id="btn-session-again" class="primary">↻ Eyni ayarlarla</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- Text from a photo -->
+  <dialog id="ocr-dialog">
+    <form>
+      <h2>Şəkildən mətn</h2>
+      <div class="row">
+        <label class="filebtn primary-file" id="ocr-pick">📷 Şəkil çək / seç
+          <input type="file" id="ocr-input" accept="image/*" hidden>
+        </label>
+        <label class="inline">Dil
+          <select id="ocr-lang">
+            <option value="aze">Azərbaycan</option>
+            <option value="aze+eng">Azərbaycan + İngilis</option>
+            <option value="aze+rus">Azərbaycan + Rus</option>
+            <option value="rus">Rus</option>
+            <option value="eng">İngilis</option>
+            <option value="tur">Türk</option>
+          </select>
+        </label>
+      </div>
+      <img id="ocr-preview" alt="" hidden>
+      <p id="ocr-status" class="muted"></p>
+      <div id="ocr-result" hidden>
+        <textarea id="ocr-text" rows="9"></textarea>
+      </div>
+      <menu>
+        <button type="button" id="btn-ocr-close">Bağla</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-ocr-all">Hamısını götür</button>
+        <button type="button" id="btn-ocr-selection" class="primary">Seçiləni götür</button>
+        <button type="button" id="btn-ocr-fact" hidden>+ Fakt</button>
+        <button type="button" id="btn-ocr-quote" class="primary" hidden>+ Material</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- Tags -->
+  <dialog id="tag-dialog">
+    <form>
+      <h2>Teqlər</h2>
+      <p class="muted">Adı dəyişmək üçün üstünə yazın. Mövcud bir teqin adını yazsanız, ikisi birləşəcək.</p>
+      <div id="tag-rows"></div>
+      <menu><span class="spacer"></span><button type="button" id="btn-tags-close" class="primary">Hazır</button></menu>
+    </form>
+  </dialog>
+
+  <!-- Random record -->
+  <!-- Viewing a fact or material: edit only on request -->
+  <dialog id="view-dialog">
+    <div class="view-head">
+      <span id="view-kind" class="muted"></span>
+      <span class="spacer"></span>
+      <button type="button" id="view-edit" class="primary small">✎ Redaktə et</button>
+      <button type="button" id="view-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
+    </div>
+    <div class="view-main">
+      <ul class="list" id="view-body"></ul>
+      <div class="view-actions">
+        <button type="button" id="view-star" class="chip"></button>
+        <label class="filebtn chip" id="view-img-label">🖼 Şəkil əlavə et
+          <input type="file" id="view-img" accept="image/*" multiple hidden>
+        </label>
+      </div>
+      <section id="view-related" hidden>
+        <h3>Əlaqəli qeydlər</h3>
+        <ul class="list" id="view-related-list"></ul>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="random-dialog">
+    <form>
+      <h2>🎲 Təsadüfi</h2>
+      <div id="random-body"></div>
+      <menu>
+        <button type="button" id="btn-random-close">Bağla</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-random-next" class="primary">🎲 Başqa</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- Add / edit a book -->
+  <dialog id="book-dialog">
+    <form id="book-form">
+      <h2 id="book-dialog-title">Yeni kitab</h2>
+      <label>Kitabın adı <input name="title" type="text" required></label>
+      <label>Müəllif <input name="author" type="text"></label>
+      <p id="book-info" class="muted"></p>
+      <menu>
+        <button type="button" id="btn-book-delete" class="danger" hidden>Sil</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-book-cancel">Ləğv et</button>
+        <button type="submit" class="primary">Yadda saxla</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- PDF reader -->
+  <div id="reader" hidden>
+    <div class="reader-bar">
+      <button type="button" id="rd-close" aria-label="Bağla">←</button>
+      <div id="rd-title" class="rd-title"></div>
+      <span class="rd-pageno"><input id="rd-page" type="number" inputmode="numeric" min="1" aria-label="Səhifə"> <span id="rd-total" class="muted"></span></span>
+      <button type="button" id="rd-zoom-out" aria-label="Kiçilt">−</button>
+      <button type="button" id="rd-zoom-in" aria-label="Böyüt">+</button>
+      <button type="button" id="rd-ocr" title="Bu səhifəni şəkil kimi oxu (skan olunmuş kitablar üçün)">🔤</button>
+    </div>
+    <p id="rd-hint" class="rd-hint" hidden>Bu səhifədə seçilə bilən mətn yoxdur (skan). <b>🔤</b> düyməsi ilə mətnə çevirin.</p>
+    <div id="rd-scroll">
+      <p id="rd-msg" class="rd-msg" hidden></p>
+      <label id="rd-attach" class="filebtn primary-file rd-attach" hidden>PDF faylını seç
+        <input type="file" id="rd-attach-input" accept="application/pdf,.pdf" hidden>
+      </label>
+      <div id="rd-pages-box"></div>
+    </div>
+    <div id="rd-sel" class="sel-bar" hidden>
+      <span id="rd-sel-info" class="sel-info"></span>
+      <button type="button" id="rd-add-fact">+ Fakt</button>
+      <button type="button" id="rd-add-quote" class="primary">+ Material</button>
+    </div>
+  </div>
+
+  <!-- Full-size picture -->
+  <dialog id="lightbox"><img id="lightbox-img" alt=""></dialog>
+
+  <!-- Settings: sync + backup -->
+  <!-- Choosing which cards of a prepared pack to keep -->
+  <dialog id="pick-dialog">
+    <div class="view-head pick-head">
+      <div class="pick-title"><b id="pick-name">Kart paketi</b><span id="pick-stat" class="muted"></span></div>
+      <span class="spacer"></span>
+      <button type="button" id="pick-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
+    </div>
+    <div class="pick-tools">
+      <button type="button" class="chip" id="pick-send-drop">📤 Qalmasınları göndər</button>
+      <button type="button" class="chip" id="pick-all-keep">✓ Hamısı qalsın</button>
+      <button type="button" class="chip" id="pick-all-clear">Sıfırla</button>
+      <button type="button" class="chip" id="pick-only-open">Yalnız seçilməyənlər</button>
+    </div>
+    <div class="view-main" id="pick-list"></div>
+    <div class="pick-why-sheet" id="pick-why-sheet" hidden>
+      <b>Niyə qalmasın?</b>
+      <span id="pick-why-title" class="muted"></span>
+      <textarea id="pick-why-text" rows="3" placeholder="Səbəbi yaz (istəyə görə)"></textarea>
+      <div class="row-btns">
+        <button type="button" id="pick-why-skip">Səbəbsiz keç</button>
+        <button type="button" class="primary" id="pick-why-save">Yadda saxla</button>
+      </div>
+    </div>
+    <div class="pick-foot">
+      <span id="pick-foot-note" class="muted"></span>
+      <span class="spacer"></span>
+      <button type="button" class="primary" id="pick-save">Əlavə et</button>
+    </div>
+  </dialog>
+
+  <!-- Friends' notes (read-only, from their own repos) -->
+  <dialog id="friends-dialog">
+    <div class="view-head pick-head">
+      <div class="pick-title"><b>Dostların qeydləri</b><span id="friends-stat" class="muted"></span></div>
+      <span class="spacer"></span>
+      <button type="button" id="friends-refresh" class="icon-btn" aria-label="Yenilə" title="Yenilə">↻</button>
+      <button type="button" id="friends-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
+    </div>
+    <div class="pick-tools">
+      <select id="friends-who" aria-label="Dost"></select>
+      <button type="button" class="chip" data-ftype="fact">Faktlar</button>
+      <button type="button" class="chip" data-ftype="quote">Materiallar</button>
+      <button type="button" class="chip" data-ftype="question">Suallar</button>
+      <button type="button" class="chip" id="friends-only-new">Yalnız yenilər</button>
+    </div>
+    <div class="view-main" id="friends-main">
+      <input type="search" id="friends-q" placeholder="Dostların qeydlərində axtar…" autocomplete="off">
+      <p id="friends-msg" class="msg"></p>
+      <div id="friends-list"></div>
+      <details class="friends-help">
+        <summary>Dost əlavə et / sil</summary>
+        <div id="friends-manage"></div>
+        <form id="friend-form" autocomplete="off">
+          <label>Dostun adı <input name="fname" type="text" placeholder="məs. Orxan"></label>
+          <label>Onun məlumat reposu <input name="frepo" type="text" placeholder="istifadəçi/yaddas-data" autocapitalize="off" spellcheck="false"></label>
+          <label>Onun verdiyi token <span class="muted">(yalnız oxumaq üçün)</span>
+            <input name="ftoken" type="password" placeholder="github_pat_…"></label>
+          <p id="friend-form-msg" class="msg"></p>
+          <menu><span class="spacer"></span><button type="submit" class="primary">Əlavə et</button></menu>
+        </form>
+        <div class="muted friends-howto">
+          <p><b>Dost nə etməlidir:</b></p>
+          <ol>
+            <li>Bu saytı açsın, öz GitHub hesabında <b>private</b> repo (məs. <code>yaddas-data</code>) yaradıb Ayarlardan qoşsun. Onun qeydləri onun öz reposunda olacaq, sizinkilərlə qarışmayacaq.</li>
+            <li>GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token: yalnız həmin repo, <b>Contents: Read-only</b>.</li>
+            <li>Repo adını və bu yeni tokeni sizə göndərsin. (Bu token ilə yalnız oxumaq olar, heç nəyi dəyişmək olmaz. İstəsə istənilən vaxt silə bilər.)</li>
+          </ol>
+          <p>Siz də öz qeydlərinizi dosta göstərmək istəsəniz, eyni qaydada özünüz üçün yalnız oxumaq icazəli ikinci token yaradıb ona göndərin. Sinxronizasiya üçün istifadə etdiyiniz tokeni heç kimə verməyin.</p>
+        </div>
+      </details>
+    </div>
+  </dialog>
+
+  <dialog id="sync-dialog">
+    <form id="sync-form">
+      <h2>Ayarlar</h2>
+      <h3 class="set-h">Sinxronizasiya</h3>
+      <p class="muted">Qeydlər və şəkillər sizin <b>private</b> GitHub reponuzda saxlanılır.
+        Telefon və kompüterdə eyni repo və token yazın, hər ikisində eyni qeydlər görünəcək.</p>
+      <label>Məlumat reposu
+        <input name="repo" type="text" placeholder="istifadəçi/yaddas-data" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      </label>
+      <label>Token <span class="muted">(fine-grained, yalnız bu repo, Contents: Read and write)</span>
+        <input name="token" type="password" placeholder="github_pat_…" autocomplete="off" required>
+      </label>
+      <p class="muted">Token yalnız bu cihazda saxlanılır və yalnız api.github.com-a göndərilir.</p>
+      <p id="sync-msg" class="msg"></p>
+      <menu>
+        <button type="button" id="btn-sync-off" class="danger" hidden>Söndür</button>
+        <span class="spacer"></span>
+        <button type="submit" class="primary" id="btn-sync-save">Qoş</button>
+      </menu>
+      <h3 class="set-h">Yedək</h3>
+      <p class="muted" id="storage-note"></p>
+      <div class="set-row">
+        <button type="button" id="btn-export">Yedəklə (JSON yüklə)</button>
+        <label class="filebtn">Yedəkdən bərpa et
+          <input type="file" id="file-import" accept="application/json,.json" hidden>
+        </label>
+      </div>
+      <menu>
+        <span class="spacer"></span>
+        <button type="button" id="btn-sync-close">Bağla</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+  <script src="images.js"></script>
+  <script src="sync.js"></script>
+  <script src="ocr.js"></script>
+  <script src="questions.js"></script>
+  <script src="drafts.js"></script>
+  <script src="review.js"></script>
+  <script src="home.js"></script>
+  <script src="pack.js"></script>
+  <script src="friends.js"></script>
+  <script src="books.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,229 @@
+'use strict';
+// GitHub sync: records live in data.json, pictures in images/, both in the
+// user's own private repository. The token stays on this device
+// (localStorage) and is sent only to api.github.com.
+
+const SYNC_KEY = 'yaddas-online.sync';
+const DATA_PATH = 'data.json';
+let syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null'); // { repo: 'owner/name', token }
+let syncTimer = null, syncRunning = false, syncAgain = false;
+
+function bytesToB64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+const b64encode = str => bytesToB64(new TextEncoder().encode(str));
+function b64decode(b64) {
+  const bin = atob(b64.replace(/\s/g, ''));
+  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+
+async function gh(path, { method = 'GET', body, cfg = syncCfg, accept = 'application/vnd.github+json' } = {}) {
+  return fetch(`https://api.github.com/repos/${cfg.repo}${path}`, {
+    method,
+    cache: 'no-store',
+    headers: {
+      Accept: accept,
+      Authorization: `Bearer ${cfg.token}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+function httpError(res) {
+  const msg = {
+    401: 'Token yanlışdır və ya vaxtı bitib',
+    403: 'Tokenin bu repoya yazmaq icazəsi yoxdur',
+    404: 'Repo tapılmadı (adı və ya token icazəsi yanlışdır)',
+  }[res.status] || `GitHub xətası ${res.status}`;
+  return Object.assign(new Error(msg), { status: res.status });
+}
+
+async function fetchRemote() {
+  const res = await gh(`/contents/${DATA_PATH}`, { accept: 'application/vnd.github.object+json' });
+  if (res.status === 404) return { items: [], sha: null };
+  if (!res.ok) throw httpError(res);
+  const meta = await res.json();
+  let b64 = meta.encoding === 'base64' ? meta.content : '';
+  if (!b64) { // files over 1 MB come without content here
+    const blob = await gh(`/git/blobs/${meta.sha}`);
+    if (!blob.ok) throw httpError(blob);
+    b64 = (await blob.json()).content;
+  }
+  return { items: JSON.parse(b64decode(b64)).items || [], sha: meta.sha };
+}
+
+// Returns the new sha, or null if someone else wrote first (sha mismatch).
+async function pushRemote(list, sha) {
+  const res = await gh(`/contents/${DATA_PATH}`, {
+    method: 'PUT',
+    body: {
+      message: `Yeniləmə: ${list.filter(i => !i.deleted).length} qeyd`,
+      content: b64encode(JSON.stringify({ version: 1, items: list }, null, 1)),
+      ...(sha ? { sha } : {}),
+    },
+  });
+  if (res.status === 409 || res.status === 422) return null;
+  if (!res.ok) throw httpError(res);
+  return (await res.json()).content.sha;
+}
+
+// Pictures: upload those added on this device, download those added elsewhere.
+async function uploadImage(path, blob) {
+  const res = await gh(`/contents/${path}`, {
+    method: 'PUT',
+    body: { message: `Şəkil: ${path}`, content: bytesToB64(new Uint8Array(await blob.arrayBuffer())) },
+  });
+  // 422: the file is already there (an earlier upload went through).
+  if (!res.ok && res.status !== 422) throw httpError(res);
+}
+
+async function downloadImage(path) {
+  const res = await gh(`/contents/${path}`, { accept: 'application/vnd.github.raw+json' });
+  if (!res.ok) throw httpError(res);
+  return res.blob();
+}
+
+// Upload files added on this device. A file that keeps failing (e.g. a PDF too
+// big for GitHub) is given up after 3 tries, so it never blocks the notes.
+async function uploadPendingFiles(filter) {
+  for (const rec of (await pendingImages()).filter(r => filter(r.path))) {
+    try {
+      await uploadImage(rec.path, rec.blob);
+      await markImageUploaded(rec.path);
+    } catch (err) {
+      if ([401, 403].includes(err.status) || err.message === 'Failed to fetch') throw err;
+      const tries = (rec.tries || 0) + 1;
+      await putImageRec({ ...rec, tries, pending: tries < 3, failed: tries >= 3 });
+    }
+  }
+}
+
+async function deleteRemoteFile(path) {
+  if (!syncCfg || !navigator.onLine) return;
+  try {
+    const res = await gh(`/contents/${path}`, { accept: 'application/vnd.github.object+json' });
+    if (!res.ok) return;
+    const { sha } = await res.json();
+    await gh(`/contents/${path}`, { method: 'DELETE', body: { message: `Silindi: ${path}`, sha } });
+  } catch { /* best effort */ }
+}
+
+const canon = list => JSON.stringify([...list].sort((a, b) => (a.id < b.id ? -1 : 1)));
+
+async function runSync() {
+  if (!syncCfg) return;
+  if (syncRunning) { syncAgain = true; return; }
+  if (!navigator.onLine) { setSyncStatus('offline'); return; }
+  syncRunning = true;
+  setSyncStatus('busy');
+  try {
+    // Pictures first, so another device never sees a record whose picture is missing;
+    // books (big PDFs) last, so they never hold up the notes.
+    await uploadPendingFiles(p => !p.startsWith('books/'));
+    for (let attempt = 0; ; attempt++) {
+      const remote = await fetchRemote();
+      items = mergeItems(items, remote.items);
+      saveLocal();
+      render();
+      if (canon(items) === canon(remote.items)) break;      // nothing new to send
+      if (await pushRemote(items, remote.sha)) break;
+      if (attempt >= 3) throw new Error('Başqa cihazla toqquşma, sonra yenidən cəhd ediləcək');
+    }
+    await uploadPendingFiles(p => p.startsWith('books/'));
+    localStorage.setItem(SYNC_KEY + '.last', Date.now());
+    setSyncStatus('ok');
+  } catch (err) {
+    setSyncStatus('error', err.message === 'Failed to fetch' ? 'İnternet bağlantısı yoxdur' : err.message);
+  } finally {
+    syncRunning = false;
+    if (syncAgain) { syncAgain = false; runSync(); }
+  }
+}
+
+function scheduleSync(delay = 1500) {
+  if (!syncCfg) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(runSync, delay);
+}
+
+function setSyncStatus(kind, detail = '') {
+  const btn = $('#btn-sync');
+  const last = +localStorage.getItem(SYNC_KEY + '.last') || 0;
+  const time = last ? hhmm(last) : '';
+  const text = {
+    off: 'Sinxron deyil',
+    busy: 'Sinxronlaşır…',
+    ok: `Sinxron ✓ ${time}`,
+    offline: 'Offline',
+    error: 'Sinxron xətası',
+  }[kind];
+  btn.textContent = text;
+  btn.dataset.state = kind;
+  btn.title = kind === 'error' ? `${detail} — yenidən cəhd üçün basın` : (syncCfg ? 'İndi sinxronlaşdır' : 'Sinxronizasiyanı qur');
+  const msg = $('#sync-msg');
+  msg.textContent = kind === 'error' ? detail : (kind === 'ok' ? `Qoşulub. Son sinxronizasiya: ${time}` : '');
+  msg.classList.toggle('ok', kind === 'ok');
+  $('#storage-note').textContent = syncCfg
+    ? `Qeydlər GitHub-da (${syncCfg.repo}) saxlanılır və cihazlar arasında sinxronlaşır.`
+    : 'Qeydlər yalnız bu brauzerdə saxlanılır. Sinxronizasiyanı qoşun və ya vaxtaşırı yedəkləyin.';
+}
+
+// Settings dialog
+const syncDialog = $('#sync-dialog');
+const syncForm = $('#sync-form');
+function openSettings() {
+  syncForm.repo.value = syncCfg?.repo ?? '';
+  syncForm.token.value = syncCfg?.token ?? '';
+  $('#btn-sync-off').hidden = !syncCfg;
+  $('#btn-sync-save').textContent = syncCfg ? 'Yadda saxla' : 'Qoş';
+  syncDialog.showModal();
+}
+// The status pill only syncs; setup lives under ⚙.
+$('#btn-sync').addEventListener('click', () => {
+  if (!syncCfg) { openSettings(); return; }
+  if ($('#btn-sync').dataset.state === 'error' && !navigator.onLine) { setSyncStatus('offline'); return; }
+  runSync();
+});
+$('#btn-settings').addEventListener('click', openSettings);
+$('#btn-sync-close').addEventListener('click', () => syncDialog.close());
+$('#btn-sync-off').addEventListener('click', () => {
+  if (!confirm('Bu cihazda sinxronizasiya söndürülsün? Qeydlər bu cihazda qalacaq.')) return;
+  syncCfg = null;
+  localStorage.removeItem(SYNC_KEY);
+  setSyncStatus('off');
+  syncDialog.close();
+});
+syncForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const repo = syncForm.repo.value.trim()
+    .replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+  const token = syncForm.token.value.trim();
+  const msg = $('#sync-msg');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { msg.textContent = 'Repo “istifadəçi/ad” formatında olmalıdır.'; return; }
+  msg.classList.remove('ok');
+  msg.textContent = 'Yoxlanılır…';
+  try {
+    const res = await gh('', { cfg: { repo, token } });
+    if (!res.ok) throw httpError(res);
+    const info = await res.json();
+    if (!info.private) throw new Error('Bu repo public-dir: qeydləriniz hamıya görünər. Private repo seçin.');
+    if (info.permissions && !info.permissions.push) throw new Error('Tokenin bu repoya yazmaq icazəsi yoxdur (Contents: Read and write).');
+    syncCfg = { repo, token };
+    localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg));
+    $('#btn-sync-off').hidden = false;
+    $('#btn-sync-save').textContent = 'Yadda saxla';
+    await runSync();
+  } catch (err) {
+    msg.classList.remove('ok');
+    msg.textContent = err.message === 'Failed to fetch' ? 'İnternet bağlantısı yoxdur.' : err.message;
+  }
+});
+
+// Sync when the app comes back to the foreground or goes online.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(200); });
+window.addEventListener('online', () => scheduleSync(200));
+window.addEventListener('offline', () => syncCfg && setSyncStatus('offline'));
