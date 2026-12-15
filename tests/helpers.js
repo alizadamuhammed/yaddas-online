@@ -132,6 +132,7 @@ function fakeSupabase(opts = {}) {
       const name = decodeURIComponent(p.replace(/^\/storage\/v1\/object\/(authenticated\/)?/, ''));   // images/<uid>/...
       const [bucket, folder] = name.split('/');
       if (bucket !== 'images' || folder !== hit[1].id) return err(route, 403, 'Unauthorized', 'new row violates row-level security policy');
+      if (state.noBucket) return json(route, 400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' });
       if (req.method() === 'POST') {
         state.files.set(name, { body: req.postDataBuffer(), type: req.headers()['content-type'] });
         return json(route, 200, { Key: name });

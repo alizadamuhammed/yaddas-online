@@ -286,3 +286,27 @@ test('GitHub sinxronu hesabla yanaşı işləyir: buluddan gələn qeyd GitHub-a
   assert.deepEqual(D.errors, []);
   await D.ctx.close();
 });
+
+test('Storage bucket-i yoxdursa: aydın xəta, qeydlər yenə sinxronlaşır, fayl "uğursuz" sayılmır, bucket yaranandan sonra yüklənir', async () => {
+  const supa = fakeSupabase({ users: user('b@example.com', 'bahar') });
+  supa.state.noBucket = true;
+  const A = await device(supa);
+  await signIn(A.page, 'b@example.com');
+  await pillOk(A.page);
+  const path = await A.page.evaluate(async () => {
+    const path = `images/${newId()}.jpg`;
+    await putImageRec({ path, blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }), pending: true });
+    return path;
+  });
+  await addNote(A.page, 'Şəkilli', { images: [path] });
+  await A.page.locator('#btn-sync[data-state=error]').waitFor();
+  assert.match(await A.page.locator('#btn-sync').getAttribute('title'), /002_storage\.sql/);
+  assert.deepEqual(serverTexts(supa, uidOf(supa, 'b@example.com')), ['Şəkilli'], 'the note itself still syncs');
+  for (let i = 0; i < 3; i++) { await syncNow(A.page); await A.page.locator('#btn-sync[data-state=error]').waitFor(); }
+  assert.equal(await A.page.evaluate(p => cloud.fails[p] || 0, path), 0);
+  supa.state.noBucket = false;
+  await syncNow(A.page);
+  await A.page.waitForFunction(() => cloudState?.kind === 'ok' && pendingItems().length === 0);
+  assert.equal(supa.state.files.size, 1);
+  await A.ctx.close();
+});

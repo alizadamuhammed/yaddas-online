@@ -54,15 +54,19 @@ async function runCloud() {
   const uid = scopeUid;
   const stale = () => scopeUid !== uid || account.user?.id !== uid;   // signed out or switched meanwhile
   try {
-    // Pictures first, so another device never gets a record whose picture is missing; books last.
-    await cloudUploadFiles(p => !p.startsWith('books/'), stale);
+    // Pictures first, so another device rarely gets a record whose picture is missing; books last.
+    // A Storage setup problem must not stop the notes themselves from syncing.
+    let fileErr = null;
+    const files = filter => cloudUploadFiles(filter, stale).catch(err => { if (!err.setup) throw err; fileErr = err; });
+    await files(p => !p.startsWith('books/'));
     if (stale()) return;
     await cloudPull(uid, stale);
     if (stale()) return;
     await cloudPush(uid, stale);
     if (stale()) return;
-    await cloudUploadFiles(p => p.startsWith('books/'), stale);
+    if (!fileErr) await files(p => p.startsWith('books/'));
     if (stale()) return;
+    if (fileErr) throw fileErr;
     cloud.last = Date.now();
     saveCloud();
     setCloudStatus('ok');
@@ -155,7 +159,12 @@ async function cloudUploadFiles(filter, stale) {
     if (stale()) return;
     if (res.status === 401 || res.status === 403) throw Object.assign(new Error('Storage icazəsi yoxdur'), { status: res.status });
     if (res.ok) cloud.imgs[path] = 1;
-    else cloud.fails[path] = (cloud.fails[path] || 0) + 1;
+    else {
+      // A missing bucket is a setup problem, not this file's fault: do not count it as a try.
+      const text = await res.text().catch(() => '');
+      if (/bucket not found/i.test(text)) throw Object.assign(new Error('Storage-də "images" bucket-i yoxdur (supabase/002_storage.sql işlədilməyib)'), { setup: true });
+      cloud.fails[path] = (cloud.fails[path] || 0) + 1;
+    }
     saveCloud();
   }
 }
