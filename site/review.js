@@ -57,11 +57,62 @@ function maskAnswer(text, answer) {
   return out + text.slice(pos);
 }
 
+// ---------- Spaced repetition ----------
+// A simple SM-2: after the answer, "Bilmədim" / "Çətin" / "Bilirdim". The card keeps its schedule in
+// `srs` (inside the record, so it syncs with it, `updated` decides as for any change):
+//   { due: ms (start of the due day; 10 minutes after a miss), ivl: days, ease, reps, lapses,
+//     since: first graded as a new card (counts the new cards of a day; 0 for an older "bilmirəm" card),
+//     m: `misses` when last graded }
+// Older records have no `srs`: a card marked "bilmirəm" (`learn`) is due now, the rest are new cards,
+// let in a few a day (the daily limit), so a big base or a pack does not all come due at once.
+// The `learn` flag and `misses` stay as before ("Bilmədiklərim", and the original app reads them);
+// if the original app marks a miss later (misses grows past `m`), the card is due again.
+const MIN = 60000;
+const dayStart = (t = Date.now()) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const addDays = (t, n) => { const d = new Date(dayStart(t)); d.setDate(d.getDate() + n); return d.getTime(); };
+function dueAt(it) {
+  const s = it.srs;
+  if (!s || !Number.isFinite(s.due)) return it.learn ? 0 : null;
+  if ((it.misses || 0) > (s.m || 0)) return 0;
+  return s.due;
+}
+const isNewCard = it => dueAt(it) === null;
+const isDueCard = (it, now = Date.now()) => { const d = dueAt(it); return d !== null && d < addDays(now, 1); };
+// grade: 0 = Bilmədim, 1 = Çətin, 2 = Bilirdim
+function nextSrs(it, grade, now = Date.now()) {
+  const s = it.srs || {};
+  let ease = s.ease || 2.5, ivl = s.ivl || 0, reps = s.reps || 0, lapses = s.lapses || 0, due;
+  if (grade === 0) {
+    lapses++; reps = 0; ivl = 0; ease = Math.max(1.3, ease - 0.2);
+    due = now + 10 * MIN;
+  } else {
+    const hard = reps === 0 ? 1 : Math.max(ivl + 1, Math.round(ivl * 1.2));
+    if (grade === 1) { ivl = hard; ease = Math.max(1.3, ease - 0.15); }
+    else ivl = Math.max(hard + 1, reps === 0 ? 2 : reps === 1 ? 5 : Math.round(ivl * ease));
+    ivl = Math.min(ivl, 3650);
+    reps++;
+    due = addDays(now, ivl);
+  }
+  return { due, ivl, ease: Math.round(ease * 100) / 100, reps, lapses, since: s.since ?? (isNewCard(it) ? now : 0), m: (it.misses || 0) + (grade === 0 ? 1 : 0) };
+}
+const ivlLabel = (srs, now = Date.now()) => (srs.ivl ? `${srs.ivl} gün` : `${Math.round((srs.due - now) / MIN)} dəq`);
+// New cards let in today: those graded for the first time today.
+const newToday = (now = Date.now()) => live().filter(i => isCard(i) && i.srs?.since >= dayStart(now)).length;
+const newLeft = (o = rvOpts) => (o.newPerDay === 'all' ? Infinity : Math.max(0, (+o.newPerDay || 15) - newToday()));
+// Today's review: the due cards (longest overdue first), then new ones up to the daily limit (oldest first).
+function todayQueue(list, o = rvOpts) {
+  const due = list.filter(i => isDueCard(i)).sort((a, b) => dueAt(a) - dueAt(b));
+  const fresh = list.filter(isNewCard).sort((a, b) => (a.created || 0) - (b.created || 0)).slice(0, newLeft(o));
+  return { due, fresh, all: [...due, ...fresh] };
+}
+
 const RV_OPTS_KEY = 'yaddas-online.rvopts';
 const rvOpts = Object.assign(
-  { tags: [], mode: 'and', only: 'all', star: false, count: 20, timer: 0, mask: true },
+  { tags: [], mode: 'and', only: 'due', star: false, count: 20, timer: 0, mask: true, newPerDay: 15 },
   JSON.parse(localStorage.getItem(RV_OPTS_KEY) || '{}'),
 );
+// Once, when spaced repetition arrives: start from "Vaxtı çatanlar" (the user can switch back).
+if (!rvOpts.srsV) { rvOpts.only = 'due'; rvOpts.srsV = 1; lsSet(RV_OPTS_KEY, JSON.stringify(rvOpts)); }
 const saveRvOpts = () => localStorage.setItem(RV_OPTS_KEY, JSON.stringify(rvOpts));
 
 let rv = null;      // current session
@@ -75,6 +126,8 @@ function cardPool(o = rvOpts) {
     .filter(it => o.only !== 'learn' || it.learn)
     .filter(it => !o.star || it.star);
 }
+// What "Başla" takes: in "due" mode today's queue, in its order.
+const startPool = (o = rvOpts) => (o.only === 'due' ? todayQueue(cardPool(o), o).all : cardPool(o));
 
 function shuffle(list) {
   const a = [...list];
@@ -89,9 +142,9 @@ function startReview(list, opts = rvOpts) {
   if (!list.length) return;
   const n = opts.count === 'all' ? list.length : Math.min(list.length, +opts.count || list.length);
   rv = {
-    queue: shuffle(list).slice(0, n).map(i => i.id),
+    queue: (opts.only === 'due' ? list : shuffle(list)).slice(0, n).map(i => i.id),
     i: 0, revealed: false, timedOut: false,
-    opts: { tags: [...opts.tags], mode: opts.mode, only: opts.only, star: opts.star, count: opts.count, timer: +opts.timer || 0, mask: opts.mask !== false },
+    opts: { tags: [...opts.tags], mode: opts.mode, only: opts.only, star: opts.star, count: opts.count, timer: +opts.timer || 0, mask: opts.mask !== false, newPerDay: opts.newPerDay },
     started: Date.now(), shownAt: 0, results: [], saved: false,
   };
   render();
@@ -109,7 +162,7 @@ function startTimer() {
     // Time is up: counts as not known.
     rv.revealed = true;
     rv.timedOut = true;
-    record(false, true);
+    record(0, true);
     render();
   }, rv.opts.timer * 1000);
 }
@@ -161,7 +214,7 @@ function addSwipe(card) {
       const knew = dx > 0;
       card.style.transform = `translateX(${knew ? 120 : -120}vw) rotate(${knew ? 18 : -18}deg)`;
       card.style.opacity = '0';
-      setTimeout(() => answerCard(knew), 170);
+      setTimeout(() => answerCard(knew ? 2 : 0), 170);
     } else {
       card.style.transform = '';
       card.dataset.swipe = '';
@@ -171,19 +224,22 @@ function addSwipe(card) {
   card.addEventListener('pointercancel', end);
 }
 
-function record(knew, timeout = false) {
+// A result is [id, knew 0/1, ms, timed out 0/1, grade 0/1/2]; "Çətin" counts as known.
+function record(grade, timeout = false) {
   const it = byId(rv.queue[rv.i]);
   const ms = timeout ? rv.opts.timer * 1000 : (rv.revealMs ?? Date.now() - rv.shownAt);
-  rv.results.push([rv.queue[rv.i], knew ? 1 : 0, ms, timeout ? 1 : 0]);
+  rv.results.push([rv.queue[rv.i], grade ? 1 : 0, ms, timeout ? 1 : 0, grade]);
   if (it && !it.deleted) {
-    if (knew) { if (it.learn) touch(it, { learn: false }); }
-    else touch(it, { learn: true, misses: (it.misses || 0) + 1 });
+    const patch = { srs: nextSrs(it, grade) };
+    if (grade === 0) { patch.misses = (it.misses || 0) + 1; patch.learn = true; }
+    else if (grade === 2 && it.learn) patch.learn = false;
+    touch(it, patch);
   }
 }
 
-function answerCard(knew) {
+function answerCard(grade) {
   if (!rv?.revealed || rv.timedOut) return;
-  record(knew);
+  record(grade);
   nextCard();
 }
 
@@ -226,8 +282,9 @@ function reviewKey(e) {
   if (e.key === 'Escape') { finishEarly(); return; }
   if (rv.timedOut) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nextCard(); } return; }
   if (!rv.revealed && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); revealCard(); return; }
-  if (rv.revealed && (e.key === '1' || e.key === 'ArrowLeft')) answerCard(false);
-  if (rv.revealed && (e.key === '2' || e.key === 'ArrowRight')) answerCard(true);
+  if (rv.revealed && (e.key === '1' || e.key === 'ArrowLeft')) answerCard(0);
+  if (rv.revealed && (e.key === '2' || e.key === 'ArrowDown')) answerCard(1);
+  if (rv.revealed && (e.key === '3' || e.key === 'ArrowRight')) answerCard(2);
 }
 
 // ---------- Views ----------
@@ -260,16 +317,19 @@ const set = patch => { Object.assign(rvOpts, patch); saveRvOpts(); render(); };
 
 function topicLabel(o) {
   const t = o.tags.length ? o.tags.map(x => '#' + x).join(o.mode === 'or' ? ' VƏ YA ' : ' VƏ ') : 'Bütün mövzular';
-  return t + (o.only === 'learn' ? ' · bilmədiklərim' : '') + (o.star ? ' · ★' : '');
+  return t + (o.only === 'learn' ? ' · bilmədiklərim' : o.only === 'due' ? ' · vaxtı çatanlar' : '') + (o.star ? ' · ★' : '');
 }
 
 function reviewHomeView() {
   const all = live().filter(isCard);
   const learnAll = all.filter(i => i.learn);
+  const today = todayQueue(all);
   const out = [];
   out.push(el('div', { className: 'review-head' },
-    el('div', { className: 'stat' }, el('b', { textContent: all.length }), el('span', { textContent: 'kart' })),
+    el('div', { className: 'stat due' }, el('b', { textContent: today.due.length }), el('span', { textContent: 'bu gün vaxtı çatıb' })),
+    el('div', { className: 'stat' }, el('b', { textContent: today.fresh.length }), el('span', { textContent: 'yeni (bu gün)' })),
     el('div', { className: 'stat learn' }, el('b', { textContent: learnAll.length }), el('span', { textContent: 'bilmədiklərim' })),
+    el('div', { className: 'stat' }, el('b', { textContent: all.length }), el('span', { textContent: 'kart' })),
   ));
 
   if (!all.length) {
@@ -285,13 +345,16 @@ function reviewHomeView() {
   const tagN = new Map();
   for (const it of all) for (const t of it.tags || []) tagN.set(t, (tagN.get(t) || 0) + 1);
   rvOpts.tags = rvOpts.tags.filter(t => tagN.has(t));
-  const pool = cardPool();
+  const pool = startPool();
   const n = rvOpts.count === 'all' ? pool.length : Math.min(pool.length, +rvOpts.count);
 
   const setup = el('div', { className: 'setup' },
     el('h3', { textContent: 'Yeni təkrar' }),
     el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Kartlar' }),
-      segmented([['all', 'Hamısı'], ['learn', `Bilmədiklərim (${learnAll.length})`]], rvOpts.only, v => set({ only: v }))),
+      segmented([['due', `Vaxtı çatanlar (${today.all.length})`], ['all', 'Hamısı'], ['learn', `Bilmədiklərim (${learnAll.length})`]], rvOpts.only, v => set({ only: v }))),
+    rvOpts.only === 'due' ? el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Gündə yeni kart' }),
+      segmented([[5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30'], ['all', 'Limitsiz']], rvOpts.newPerDay ?? 15, v => set({ newPerDay: v }))) : null,
+    rvOpts.only === 'due' ? el('p', { className: 'hint', textContent: `Əvvəl vaxtı çatanlar, sonra yenilər (bu gün daha ${Number.isFinite(newLeft()) ? newLeft() : 'limitsiz'}). Yeni kart: hələ heç vaxt qiymətləndirilməyib, məsələn paketdən gələn.` }) : null,
     el('div', { className: 'setup-row col' },
       el('span', { className: 'setup-label', textContent: 'Mövzular (teqlər)' }),
       el('div', { className: 'tag-pick' }, ...[...tagN].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'az')).map(([t, c]) => el('button', {
@@ -313,7 +376,7 @@ function reviewHomeView() {
     el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: rvOpts.mask !== false, onchange: e => set({ mask: e.target.checked }) }), ' Mətndə cavabı gizlət (___)'),
     el('button', {
       type: 'button', className: 'primary big start', disabled: !n,
-      textContent: n ? `▶ Başla: ${n} sual` + (rvOpts.timer ? ` · ${rvOpts.timer} san` : '') : 'Bu seçimə uyğun kart yoxdur',
+      textContent: n ? `▶ Başla: ${n} sual` + (rvOpts.timer ? ` · ${rvOpts.timer} san` : '') : rvOpts.only === 'due' ? '✅ Bu gün üçün təkrar qalmayıb' : 'Bu seçimə uyğun kart yoxdur',
       onclick: () => startReview(pool),
     }),
     el('p', { className: 'hint center', textContent: `Uyğun kart: ${pool.length}` }),
@@ -373,14 +436,15 @@ function reviewCardView() {
     el('p', { className: 'hint center', textContent: topicLabel(rv.opts) }),
     timerBar,
     card,
-    rv.revealed && !rv.timedOut ? el('p', { className: 'swipe-hint', textContent: '← sola: bilmirdim · sağa: bilirdim →' }) : null,
+    rv.revealed && !rv.timedOut ? el('p', { className: 'swipe-hint', textContent: '← sola: bilmədim · sağa: bilirdim →' }) : null,
     rv.timedOut
       ? el('div', { className: 'answer-btns' },
           el('button', { type: 'button', className: 'big primary', textContent: 'Növbəti →', onclick: nextCard }))
       : rv.revealed
-        ? el('div', { className: 'answer-btns' },
-            el('button', { type: 'button', className: 'big no', textContent: '✗ Bilmirdim', onclick: () => answerCard(false) }),
-            el('button', { type: 'button', className: 'big yes', textContent: '✓ Bilirdim', onclick: () => answerCard(true) }))
+        ? el('div', { className: 'answer-btns three' },
+            ...[[0, 'no', '✗ Bilmədim'], [1, 'hard', '~ Çətin'], [2, 'yes', '✓ Bilirdim']].map(([g, cls, label]) => el('button', {
+              type: 'button', className: 'big ' + cls, onclick: () => answerCard(g) },
+              label, el('small', { textContent: ivlLabel(nextSrs(it, g)) }))))
         : null,
   ];
 }
@@ -388,7 +452,7 @@ function reviewCardView() {
 function sessionStats(results) {
   const known = results.filter(r => r[1]).length;
   const avg = results.length ? Math.round(results.reduce((s, r) => s + r[2], 0) / results.length / 100) / 10 : 0;
-  return { known, missed: results.length - known, avg, pct: results.length ? Math.round((known / results.length) * 100) : 0 };
+  return { known, missed: results.length - known, hard: results.filter(r => r[4] === 1).length, avg, pct: results.length ? Math.round((known / results.length) * 100) : 0 };
 }
 
 function reviewSummaryView() {
@@ -403,7 +467,8 @@ function reviewSummaryView() {
     el('p', { className: 'cheer', textContent: cheer }),
     el('div', { className: 'pills' },
       el('span', { className: 'pill yes', textContent: `✓ Bildin: ${st.known}` }),
-      el('span', { className: 'pill no', textContent: `✗ Bilmədin: ${st.missed}` })),
+      el('span', { className: 'pill no', textContent: `✗ Bilmədin: ${st.missed}` }),
+      st.hard ? el('span', { className: 'pill hard', textContent: `~ Çətin: ${st.hard}` }) : null),
     el('p', { className: 'muted', textContent: `Orta vaxt ${st.avg} san` + (rv.saved ? ' · arxivə yazıldı' : '') }),
     el('div', { className: 'review-start' },
       missed.length ? el('button', { type: 'button', className: 'primary big', textContent: `↻ Bilmədiklərimi yenidən (${missed.length})`,
@@ -464,11 +529,11 @@ function openSession(s) {
     el('p', { className: 'muted', textContent: `${s.results.length} sual` + (s.opts.timer ? ` · hər suala ${s.opts.timer} san` : '') + ` · ${mins(s.ended - s.started)} · orta ${st.avg} san` }),
     el('p', {}, el('span', { className: 'yes-text', textContent: `✓ Bildin: ${st.known}` }), '   ', el('span', { className: 'no-text', textContent: `✗ Bilmədin: ${st.missed}` }), ` · ${st.pct}%`),
   );
-  $('#session-results').replaceChildren(...s.results.map(([id, knew, ms, to]) => {
+  $('#session-results').replaceChildren(...s.results.map(([id, knew, ms, to, grade]) => {
     const it = byId(id);
     const ok = it && !it.deleted;
     return el('li', { className: knew ? 'ok' : 'bad' },
-      el('span', { className: 'mark', textContent: knew ? '✓' : (to ? '⏱' : '✗') }),
+      el('span', { className: 'mark', textContent: grade === 1 ? '~' : knew ? '✓' : (to ? '⏱' : '✗') }),
       el('span', { className: 'q' }, ok ? it.text : '(silinib)', ok && it.answer ? el('b', { textContent: ' → ' + it.answer }) : null),
       el('small', { className: 'muted', textContent: `${Math.round(ms / 100) / 10} san` }),
     );

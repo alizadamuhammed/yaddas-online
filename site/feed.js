@@ -172,7 +172,7 @@ async function copyFromFeed(r, btn) {
       ...it, id: newId(), type: r.type, images: paths, created: now, updated: now,
       star: false, learn: false, misses: 0, copiedFrom: { owner: r.owner, username: who?.username || '', id: r.id },
     };
-    for (const k of ['reviews', 'visibility', 'deleted', 'bookId', 'bookPage', 'used', 'fromDraft', 'fromQuote']) delete copy[k];
+    for (const k of ['reviews', 'srs', 'visibility', 'deleted', 'bookId', 'bookPage', 'used', 'fromDraft', 'fromQuote']) delete copy[k];
     if (r.type !== 'question' && !copy.source) copy.source = `@${who?.username || 'dost'}`;
     items = mergeItems(items, [copy]);
     changed();

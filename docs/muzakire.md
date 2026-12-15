@@ -491,3 +491,38 @@ Bu, itki deyil, təkrardır. Qeydlərin yalnız hesabda olmasını istəyirsiniz
 - **Teqə görə toplu seçim** edilmədi. Səbəb: hər qeyd tək-tək açılmalıdır, toplu "hamıya aç" səhvən çox şey açmaq riski daşıyır.
   Lazım olsa, sonra "Teqləri idarə et" pəncərəsinə təsdiqlə əlavə etmək olar.
 - **Lentdə serverdə axtarış** edilmədi, yalnız yüklənmiş səhifələrdə axtarılır. Sadə və kifayətdir; böyüsə `pg_trgm` + RPC.
+
+## 2026-12-15 · Usta · Oyunçu-analitikin P1 işləri (paket, cavabı gizlətmə, aralıqlı təkrar)
+
+### 1. Paket importu (`pack.js`, `packRecord`)
+- Paketin `check` xəbərdarlığı karta **"⚠ …" kimi Qeyd**ə yazılır; kartın öz `note`-u varsa, ondan sonra yeni sətirdə. Təkrarda ⚠ olan qeyd sarı fonda görünür.
+- `fromPack: { id, title, group, groupTitle, question?, answer?, comment? }` saxlanır. `question/answer/comment` paketin `groups[]`-ində olarsa götürülür (indiki paketlərdə yoxdur, format hazırdır). Baxış pəncərəsində "📦 Paket · Sual N — …" və açılan "Orijinal sual".
+- **Mənbəyə qrup yazılmadı** (analitik bunu təklif edirdi): mənbə "Mənbələr" görünüşündə qruplaşdırma açarıdır, hər sual ayrıca mənbəyə çevrilərdi. Qrup `fromPack`-dadır.
+- Paket kartında `prompt` varsa, o da keçir.
+
+### 2. Cavab mətndə görünməsin (`review.js`, `maskAnswer`)
+- Kartda isteğe bağlı **"Təkrar sualı"** (`prompt`, redaktorda, yalnız fakt). Varsa təkrarda sual odur; mətn yalnız "Cavabı göstər"-dən sonra açılır. Boşdursa sahə ümumiyyətlə yazılmır.
+- Sual yoxdursa mətndə cavab sözləri `___` olur: mötərizə və dırnaq atılır, `/ , ;` və "və" alternativ sayılır; 4+ hərfli sözlər kökü ilə (5 hərf, uzun sözdə uzunluq−2: "Hardinin" ← "Hardi"), qısa sözlər və rəqəmlər yalnız tam söz kimi, 3 hərflilər bütöv ifadənin içində kökü ilə ("yanar kolun"). Yan-yana gizlənən sözlər bir `___` olur (söz sayı ipucu olmasın).
+- Paket 282 + Excel: cavabı mətndə görünən 127 kartdan təxminən 108-də tam gizlənir; qalanları təsviri cavablardır ("…ilk restavrasiyaları").
+- Təkrar ayarlarında "Mətndə cavabı gizlət (___)" (standart: açıq). Günün faktında da gizlənir.
+
+### 3. Aralıqlı təkrar (sadə SM-2)
+- Cavabdan sonra üç düymə: **✗ Bilmədim · ~ Çətin · ✓ Bilirdim**, altında növbəti interval ("10 dəq", "1 gün", "2 gün"). Svayp: sol = Bilmədim, sağ = Bilirdim. Klaviatura: 1/2/3, ←/↓/→.
+- Kartda **bir iç-içə sahə**: `srs: { due, ivl, ease, reps, lapses, since, m }`. Qeydin içində olduğu üçün `updated` ilə adi qayda üzrə sinxronlaşır (GitHub, Supabase `data`).
+  - Bilmədim: `due = indi + 10 dəq`, `ivl = 0`, `lapses+1`, ease −0.2. Çətin: 1 gün, sonra ×1.2, ease −0.15. Bilirdim: 2, 5, sonra ×ease; həmişə Çətindən böyük. Ən çox 10 il.
+  - `due` günün əvvəlinə yuvarlanır: "bu gün vaxtı çatanlar" = `due < sabahın əvvəli`.
+- **Köhnə məlumatlar, yumşaq miqrasiya (heç nə yazılmır, hamısı oxunanda törənir):**
+  - `srs` yoxdur + `learn: true` → vaxtı çatıb; `srs` yoxdur, `learn` yox → **yeni kart**.
+  - `learn` və `misses` əvvəlki kimi yazılır (Bilmədim → `learn: true`, `misses+1`; Bilirdim → `learn: false`; Çətin dəyişmir). "Bilmədiklərim" itmir.
+  - `srs.m` = sonuncu qiymətdəki `misses`. Orijinal tətbiq sonradan "bilmirəm" desə (`misses > m`), kart dərhal vaxtı çatmış sayılır.
+- **Gündə yeni kart limiti** (5/10/15/20/30/Limitsiz, standart 15, bu cihazda `rvopts`). Bu gün ilk dəfə qiymətləndirilən yeni kartlar `srs.since`-dən sayılır (sinxronlaşır). Paketdən gələn 46 kart beləcə günlərə paylanır. Analitikin "paket əlavə ediləndə necə paylansın" sualı (1.2) edilmədi: ümumi limit eyni işi görür.
+- Təkrar səhifəsi: "bu gün vaxtı çatıb / yeni (bu gün) / bilmədiklərim / kart"; "Kartlar" seçimində **"Vaxtı çatanlar (N)"** (standart; bir dəfəlik keçid `srsV`), əvvəl vaxtı keçənlər (ən çox gecikən birinci), sonra yenilər, qarışdırılmadan. Ana səhifədə "N bu gün təkrarlanmalı · X vaxtı çatıb · Y yeni" və "▶ Bu günün təkrarı". Menyudakı nişan artıq vaxtı çatanların sayıdır.
+- Sessiya nəticəsi 5-ci element alır: `[id, knew, ms, timeout, grade]`; Çətin "bildi" sayılır, xülasədə "~ Çətin: N".
+- Dost və lent surətinə başqasının `srs`-i keçmir.
+
+### Orijinal app ilə uyğunluq (yoxlandı, ona toxunulmadı)
+- Orijinal `touch` = `Object.assign`, `mergeItems` və GitHub sinxronu bütöv qeydi saxlayır. Naməlum `srs`, `prompt`, `fromPack` silinmir. Orijinal yalnız `learn` və `misses`-i dəyişir, bunu yuxarıdakı `m` yoxlaması tutur (test var).
+- Açıq qalan: orijinal tətbiqin köhnə "Dostlar" surəti (`...it`) dostun `srs`-ini köçürə bilər. Kiçik məsələdir, orada düzəltmək lazımdır.
+
+### Testlər
+`tests/pack.test.js`, `tests/review.test.js`, `tests/srs.test.js` (390x844): import, maskalama halları, prompt redaktoru və təkrarı, intervallar, miqrasiya, orijinalın "bilmirəm"i, limit, sayğaclar, ana səhifə.

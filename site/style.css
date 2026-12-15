@@ -290,7 +290,7 @@ menu { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 4px 0 0; }
 
 /* ---------- Review ---------- */
 #review { padding-top: 16px; }
-.review-head { display: flex; gap: 10px; margin-bottom: 14px; }
+.review-head { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .stat { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; display: flex; align-items: baseline; gap: 8px; }
 .stat b { font-size: 1.6rem; }
 .stat span { color: var(--muted); }
@@ -688,3 +688,11 @@ button.profile-card { width: 100%; background: var(--card); }
 .item .from-pack details { margin-top: 4px; }
 .item .from-pack summary { cursor: pointer; color: var(--accent); }
 .card .card-text { white-space: pre-wrap; margin: 0; line-height: 1.5; }
+
+/* Spaced repetition: three grades, today's counters */
+.stat.due b { color: var(--accent); }
+.answer-btns.three { gap: 8px; }
+.answer-btns.three button { padding: 10px 4px; font-size: 1rem; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.answer-btns.three small { font-size: .74rem; font-weight: 400; opacity: .8; }
+.answer-btns .hard { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-text); }
+.pill.hard { background: var(--warn-bg); color: var(--warn-text); }

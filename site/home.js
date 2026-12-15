@@ -38,7 +38,6 @@ function renderHome() {
   const all = live();
   const now = Date.now();
   const cards = all.filter(isCard);
-  const learn = cards.filter(i => i.learn);
   const sess = sessions();
   const out = [];
 
@@ -50,18 +49,22 @@ function renderHome() {
   const lastLine = last
     ? `Son təkrar: ${dayLabel(last.started).toLowerCase()}, ${hhmm(last.started)} · ${sessionStats(last.results || []).pct}%`
     : 'Hələ təkrar etməmisiniz.';
-  out.push(el('section', { className: 'h-card h-review' + (learn.length ? ' due' : '') },
+  // Today's review (spaced repetition): the due cards, then new ones up to the daily limit.
+  const today = todayQueue(cards);
+  const n = today.all.length;
+  out.push(el('section', { className: 'h-card h-review' + (n ? ' due' : '') },
     el('div', { className: 'h-review-top' },
       el('div', {},
-        el('div', { className: 'h-big', textContent: learn.length || cards.length }),
-        el('div', { className: 'h-sub', textContent: learn.length ? 'kart təkrarlanmalı' : 'kart hazırdır' })),
-      el('span', { className: 'h-emoji', textContent: learn.length ? '🔁' : '✅' })),
+        el('div', { className: 'h-big', textContent: n || cards.length }),
+        el('div', { className: 'h-sub', textContent: n ? `bu gün təkrarlanmalı · ${today.due.length} vaxtı çatıb · ${today.fresh.length} yeni` : 'kart · bu gün üçün hamısı təkrarlanıb' })),
+      el('span', { className: 'h-emoji', textContent: n ? '🔁' : '✅' })),
     el('p', { className: 'h-note', textContent: cards.length ? lastLine : 'Fakta cavab yazanda o, təkrar kartına çevrilir.' }),
     cards.length ? el('button', {
-      type: 'button', className: 'primary big', textContent: learn.length ? `▶ Bilmədiklərimi təkrarla (${learn.length})` : `▶ Təsadüfi ${Math.min(10, cards.length)} kart`,
+      type: 'button', className: 'primary big', textContent: n ? `▶ Bu günün təkrarı (${n})` : `▶ Təsadüfi ${Math.min(10, cards.length)} kart`,
       onclick: () => {
         go('review');
-        startReview(learn.length ? learn : cards, { ...rvOpts, tags: [], only: learn.length ? 'learn' : 'all', star: false, count: learn.length ? 'all' : 10 });
+        if (n) startReview(today.all, { ...rvOpts, tags: [], only: 'due', star: false, count: 'all' });
+        else startReview(cards, { ...rvOpts, tags: [], only: 'all', star: false, count: 10 });
       },
     }) : null,
   ));
@@ -74,7 +77,7 @@ function renderHome() {
         dayFactOpen
           ? el('p', { className: 'h-fact-a', textContent: f.answer })
           : el('p', { className: 'h-fact-a hidden-answer', textContent: '• • •', title: 'Cavabı görmək üçün toxunun' }),
-        el('p', { className: 'h-fact-q', textContent: f.text }),
+        el('p', { className: 'h-fact-q', textContent: dayFactOpen ? f.text : maskAnswer(f.text, f.answer) }),
         f.tags?.length ? el('div', { className: 'tags' }, ...f.tags.map(t => tagChip(t))) : null,
       ),
       el('button', { type: 'button', className: 'small', textContent: '🎲 Başqa', onclick: () => {

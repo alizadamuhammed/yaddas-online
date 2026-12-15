@@ -90,7 +90,7 @@ async function copyFromFriend(f, it, btn) {
       star: false, learn: false, misses: 0, copiedFrom: { name: f.name, id: it.id },
       source: it.source || `Dost: ${f.name}`,
     };
-    delete copy.reviews;
+    delete copy.reviews; delete copy.srs;   // the friend's schedule is not mine
     items = mergeItems(items, [copy]);
     changed();
     btn.textContent = '✓ Əlavə olundu';
