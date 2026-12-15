@@ -2,6 +2,12 @@
 -- quotas, share limits, shared_at not lifted by private -> public, keyset feed, friend-request
 -- cooldown, reserved usernames. Run after 006_hardening.sql. LOCAL ONLY: never on the real project.
 \set ON_ERROR_STOP 1
+-- QORUYUCU: real Supabase layihəsində bu fayl dərhal dayanır (orada supabase_admin rolu var).
+do $$ begin
+  if exists (select 1 from pg_roles where rolname in ('supabase_admin', 'supabase_auth_admin', 'authenticator')) then
+    raise exception 'Bu fayl yalnız lokal test üçündür. Real Supabase-də İŞLƏTMƏYİN: bütün istifadəçiləri silir (truncate auth.users).';
+  end if;
+end $$;
 truncate auth.users cascade;
 truncate public.item_usage, public.share_log, storage.objects;
 insert into auth.users (id, email, raw_user_meta_data) values

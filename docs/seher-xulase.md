@@ -18,6 +18,17 @@ Tətbiq əvvəlki kimi hesabsız da işləyir. Supabase açarı boşdursa, onlin
    - **🌐 Lent**: dostların və hamının paylaşdıqları, ən yenilər yuxarıda. "Yeni" işarəsi, süzgəclər, axtarış var.
    - "➕ Mənə əlavə et" qeydi şəkilləri ilə birlikdə sizə köçürür. Menyuda yeni qeydlərin sayı görünür.
 6. Tənqidçinin bütün tapıntıları düzəldilib. Ən vacibi: şəkillər artıq səhv GitHub reposuna yüklənmir.
+7. **Təhlükəsizlik bərkidilməsi** (`006_hardening.sql`):
+   - Başqaları sizin `items` cədvəlinizi ümumiyyətlə oxumur. Paylaşılan qeyddən yalnız bu sahələr gedir:
+     mətn, cavab, mənbə, müəllif, səhifə, link (yalnız http/https), teqlər, şəkillər, sual tipi/mövzusu/sətirləri, qəbul/rədd.
+     **"Qeyd" (sual ideyası), şərh, təkrar tarixçəsi, ulduz, kitab səhifəsi və s. getmir.**
+   - Serverdə qeydin tipləri və ölçüsü yoxlanır (teqlər siyahı, mətn sətir, qeyd ≤ 200 KB).
+   - Limitlər: istifadəçi başına 20 000 qeyd və 50 MB qeyd mətni; 3000 fayl və 500 MB fayl; saatda 30 yeni paylaşma.
+     Rəqəmlər `006_hardening.sql`-in əvvəlindəki `limits()` funksiyasındadır.
+   - Qeydi gizlədib yenidən paylaşmaq onu lentin başına qaldırmır (gündə ən çox bir dəfə, yalnız daha geniş auditoriyaya).
+   - Lent serverdə dostluğu yoxlayır, eyni anda paylaşılanlar səhifələmədə itmir. Menyu nişanı yalnız dostların qeydlərini sayır.
+   - Dostluq sorğusundan imtina edilibsə, həmin adam 30 gün yenidən sorğu göndərə bilmir.
+   - Dəyişdirilmiş istifadəçi adını 30 gün başqası götürə bilmir; 30 gündə ən çox 5 ad dəyişikliyi.
 
 Testlər: brauzer testlərindən 59-u keçir. SQL testləri (RLS, yarışlar, Storage, profil, dostluq, paylaşma) lokal PostgreSQL-də keçir.
 
@@ -28,9 +39,18 @@ Testlər: brauzer testlərindən 59-u keçir. SQL testləri (RLS, yarışlar, St
 2. **GitHub Pages-i yandırmaq.** GitHub-da `yaddas-online` reposunu açın:
    Settings → Pages → Build and deployment → Source: **GitHub Actions**.
 3. **SQL-i işlətmək.** Supabase → SQL Editor. `supabase/` qovluğundakı faylları **bu sıra ilə**, hər birini bütövlükdə yapışdırıb "Run" basın:
-   `001_schema.sql` → `002_storage.sql` → `003_profiles.sql` → `004_friends.sql` → `005_sharing.sql`.
+   `001_schema.sql` → `002_storage.sql` → `003_profiles.sql` → `004_friends.sql` → `005_sharing.sql` → **`006_hardening.sql`**.
    Hər faylı ikinci dəfə işlətmək zərərsizdir.
-   ⚠️ `supabase/test/` qovluğundakı faylları Supabase-də **işlətməyin**. Onlar yalnız lokal yoxlama üçündür.
+   **Sonradan 001, 002 və ya 005-i yenidən işlətsəniz, ardınca 006-nı da mütləq yenidən işlədin.**
+   Əks halda köhnə açıq oxuma qaydaları geri qayıdır və paylaşılan qeydin bütün sahələri yenidən görünür.
+
+   > ⛔ **`supabase/test/` QOVLUĞUNDAKI HEÇ BİR FAYLI REAL SUPABASE-DƏ İŞLƏTMƏYİN** (`00_mock_auth.sql`, `01_mock_storage.sql`, `10_…`–`70_…`, `*.sh`).
+   > Onlar yalnız lokal yoxlama üçündür:
+   > - `00_mock_auth.sql` `auth.uid()` funksiyasını saxtası ilə əvəz edir və **bütün RLS qorumasını sındırır**;
+   > - test faylları `truncate auth.users cascade` edir, yəni **bütün istifadəçiləri və qeydləri silir**.
+   >
+   > Hər faylın əvvəlində qoruyucu var: Supabase rollarını görəndə dərhal dayanır. Amma ona güvənməyin.
+   > SQL Editor-a yalnız `supabase/` qovluğunun **özündəki** `001`–`006` fayllarını yapışdırın.
 4. **Authentication ayarları** (Supabase → Authentication):
    - Sign In / Providers → Email: aktiv olsun, **"Confirm email" yandırılsın**.
    - URL Configuration → **Site URL**: `https://alizadamuhammed.github.io/yaddas-online/`
@@ -47,7 +67,11 @@ Bundan sonra saytı açın, qeydiyyatdan keçin, gələn məktubdakı linklə em
 
 Hər şey saxta Supabase serveri (brauzer testləri) və lokal PostgreSQL 16 (SQL testləri) ilə yoxlanıb. Real layihədə bunlar ilk dəfə işləyəcək:
 - SQL fayllarının Supabase-in öz `auth` və `storage` sxemləri ilə işləməsi. Lokal testdə onların sadə əvəzediciləri var idi.
-  Ən çox risk 002, 003 və 005-in `storage.objects` policy-lərindədir.
+  Ən çox risk 002, 003, 005 və 006-nın `storage.objects` policy-lərindədir.
+- 006-nın fayl kvotası `storage.objects.metadata->>'size'`-a baxır. Real Supabase-də ölçünün orada olduğunu yoxlamaq lazımdır.
+  Kvota dolanda Storage 403 qaytara bilər; bu halda indiki tətbiq bütün sinxronu xəta ilə dayandırır (bax: açıq suallar).
+- 006-dan sonra iki hesabla yoxlayın: B A-nın dostlara açıq qeydini və şəklini lentdə görür, C görmür;
+  C `items?owner=eq.<A>` sorğusu ilə heç nə almır.
 - Email təsdiqi və parol bərpası məktubları, redirect linkləri.
 - Storage-ə real yükləmə: ölçü limitləri (profil şəkli üçün 1 MB, digər fayllar üçün 50 MB) və MIME tipləri.
 - supabase-js kitabxanasının real serverlə sessiyanı yeniləməsi (token vaxtı bitəndə).
@@ -61,8 +85,11 @@ Hər şey saxta Supabase serveri (brauzer testləri) və lokal PostgreSQL 16 (SQ
 - **"GitHub da hesaba keçsin?" sualına "Xeyr" desəniz:** köçürülən qeydlər GitHub reposunda qalır, sadəcə bu cihazda hesabsız rejimdə gizlənir.
   Başqa cihazda eyni repo hesabsız qoşulubsa, qeydlər orada görünməyə davam edəcək. Bu itki deyil, təkrardır.
   Qeydlərin yalnız hesabda olmasını istəyirsinizsə, o cihazda da hesaba daxil olub köçürün.
-- **Paylaşma:** "🌍 Hamı" seçilmiş qeydi saytdakı **hər qeydiyyatlı istifadəçi** görə bilər, şəkilləri və qeyd sahəsi də daxil.
+- **Paylaşma:** "🌍 Hamı" seçilmiş qeydi saytdakı **hər qeydiyyatlı istifadəçi** görə bilər: mətni, cavabı, mənbəyi, teqləri və şəkilləri.
+  "Qeyd" sahəsi (sual ideyası) paylaşılmır (006).
   Qeydi geri gizlətsəniz, başqalarının artıq "Mənə əlavə et" ilə götürdüyü surət onlarda qalır.
+  Dostlar üçün olan qeydi götürən adamda GitHub sinxronu açıqdırsa, surət onun GitHub reposuna da gedir (tətbiq bunu soruşur).
+- **Limitlər** dolanda sinxron xəta göstərəcək (məsələn "too many records", "too many shares this hour"). Lazım olsa, `limits()`-dəki rəqəmləri dəyişib 006-nı yenidən işlədin.
 - **Pulsuz plan limitləri:** Supabase pulsuz planında 500 MB baza və 1 GB fayl yeri var. Kitab PDF-ləri yeri tez doldura bilər.
 - **Yarımçıq qalanlar:**
   - teqə görə toplu paylaşma yoxdur (qəsdən; qeydləri tək-tək açmaq daha təhlükəsizdir);

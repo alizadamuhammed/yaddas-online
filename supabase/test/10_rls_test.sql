@@ -1,6 +1,12 @@
 -- RLS checks. Run after 00_mock_auth.sql and ../001_schema.sql (twice).
 -- Any failed check raises an exception, so psql -v ON_ERROR_STOP=1 exits non-zero.
 \set ON_ERROR_STOP 1
+-- QORUYUCU: real Supabase layihəsində bu fayl dərhal dayanır (orada supabase_admin rolu var).
+do $$ begin
+  if exists (select 1 from pg_roles where rolname in ('supabase_admin', 'supabase_auth_admin', 'authenticator')) then
+    raise exception 'Bu fayl yalnız lokal test üçündür. Real Supabase-də İŞLƏTMƏYİN: bütün istifadəçiləri silir (truncate auth.users).';
+  end if;
+end $$;
 
 truncate auth.users cascade;
 insert into auth.users (id, email, raw_user_meta_data) values

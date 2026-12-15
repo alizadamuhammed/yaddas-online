@@ -1,5 +1,11 @@
 -- Minimal stand-in for Supabase's storage schema, for local testing only.
 -- Never run this on the real Supabase project.
+-- QORUYUCU: real Supabase layihəsində bu fayl dərhal dayanır (orada supabase_admin rolu var).
+do $$ begin
+  if exists (select 1 from pg_roles where rolname in ('supabase_admin', 'supabase_auth_admin', 'authenticator')) then
+    raise exception 'Bu fayl yalnız lokal test üçündür. Real Supabase-də İŞLƏTMƏYİN: auth.uid()-i əvəz edib bütün RLS-i sındırar.';
+  end if;
+end $$;
 create schema if not exists storage;
 create table if not exists storage.buckets (
   id text primary key, name text not null, public boolean default false,

@@ -1,5 +1,11 @@
 -- Stage 4 checks: friendships RLS, attacks, limits, are_friends. Run after 004_friends.sql.
 \set ON_ERROR_STOP 1
+-- QORUYUCU: real Supabase layihəsində bu fayl dərhal dayanır (orada supabase_admin rolu var).
+do $$ begin
+  if exists (select 1 from pg_roles where rolname in ('supabase_admin', 'supabase_auth_admin', 'authenticator')) then
+    raise exception 'Bu fayl yalnız lokal test üçündür. Real Supabase-də İŞLƏTMƏYİN: bütün istifadəçiləri silir (truncate auth.users).';
+  end if;
+end $$;
 truncate auth.users cascade;
 insert into auth.users (id, email, raw_user_meta_data) values
   ('aaaaaaaa-0000-0000-0000-000000000001', 'a@example.com', '{"username":"aysel"}'),

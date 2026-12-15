@@ -1,5 +1,11 @@
 -- Minimal stand-in for Supabase's auth schema, for local testing only.
 -- Never run this on the real Supabase project.
+-- QORUYUCU: real Supabase layihəsində bu fayl dərhal dayanır (orada supabase_admin rolu var).
+do $$ begin
+  if exists (select 1 from pg_roles where rolname in ('supabase_admin', 'supabase_auth_admin', 'authenticator')) then
+    raise exception 'Bu fayl yalnız lokal test üçündür. Real Supabase-də İŞLƏTMƏYİN: auth.uid()-i əvəz edib bütün RLS-i sındırar.';
+  end if;
+end $$;
 do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
   if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
