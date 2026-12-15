@@ -18,10 +18,10 @@ create unique index if not exists profiles_username_lower_idx on public.profiles
 alter table public.profiles drop constraint if exists profiles_display_name_len;
 alter table public.profiles add constraint profiles_display_name_len
   check (display_name is null or char_length(display_name) <= 50);
--- Avatar: a Storage path inside the user's own folder, e.g. '<uuid>/avatar.jpg'.
+-- Avatar: exactly '<own uuid>/avatar.jpg' in the public "avatars" bucket (003_profiles.sql).
 alter table public.profiles drop constraint if exists profiles_avatar_path_format;
 alter table public.profiles add constraint profiles_avatar_path_format
-  check (avatar_path is null or (avatar_path ~ '^[0-9a-f-]{36}/[A-Za-z0-9._-]{1,100}$' and avatar_path like id::text || '/%'));
+  check (avatar_path is null or avatar_path = id::text || '/avatar.jpg');
 
 -- New sign-up: create the profile. Username comes from sign-up metadata;
 -- if missing, taken or invalid, it is built from the email prefix + random digits.
