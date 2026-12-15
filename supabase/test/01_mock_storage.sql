@@ -1,4 +1,5 @@
 -- Minimal stand-in for Supabase's storage schema, for local testing only.
+-- Never run this on the real Supabase project.
 create schema if not exists storage;
 create table if not exists storage.buckets (
   id text primary key, name text not null, public boolean default false,
@@ -9,6 +10,7 @@ create table if not exists storage.objects (
   bucket_id text references storage.buckets (id),
   name text not null,
   owner uuid default auth.uid(),
+  metadata jsonb,                -- Supabase keeps the size here: {"size": 1234, ...}
   unique (bucket_id, name)
 );
 alter table storage.objects enable row level security;
