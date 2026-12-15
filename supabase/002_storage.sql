@@ -1,0 +1,39 @@
+-- Yaddaş dəftəri (online): Mərhələ 2 — şəkillər və kitab PDF-ləri üçün Storage.
+-- 001_schema.sql-dən sonra Supabase SQL Editor-a yapışdırın. Təkrar işlətmək təhlükəsizdir.
+--
+-- Private bucket "images". Every file lives in its owner's folder:
+--   <user uuid>/<the app's own path>, e.g. 6f1c…/images/3a9e….jpg or 6f1c…/books/….pdf
+-- The app's records keep their old paths ('images/…', 'books/…'), so GitHub sync keeps working;
+-- only the cloud adds the '<uuid>/' prefix.
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('images', 'images', false, 52428800,                 -- 50 MB: the free plan's per-file limit
+        array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+-- Owner only. Reading friends' / public pictures comes in stage 5 (a select policy that
+-- joins items.visibility); until then nobody can read another user's folder.
+drop policy if exists "images: owner reads" on storage.objects;
+create policy "images: owner reads" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'images' and (storage.foldername(name))[1] = (select auth.uid()::text));
+
+drop policy if exists "images: owner uploads" on storage.objects;
+create policy "images: owner uploads" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'images' and (storage.foldername(name))[1] = (select auth.uid()::text));
+
+-- Upsert (x-upsert: true) needs update as well as insert and select.
+drop policy if exists "images: owner updates" on storage.objects;
+create policy "images: owner updates" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'images' and (storage.foldername(name))[1] = (select auth.uid()::text))
+  with check (bucket_id = 'images' and (storage.foldername(name))[1] = (select auth.uid()::text));
+
+drop policy if exists "images: owner deletes" on storage.objects;
+create policy "images: owner deletes" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'images' and (storage.foldername(name))[1] = (select auth.uid()::text));

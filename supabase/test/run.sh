@@ -13,7 +13,10 @@ trap cleanup EXIT
 "${RUN[@]}" "$BIN/pg_ctl" -D "$DIR/data" -o "-p $PORT -k $DIR -c listen_addresses=''" -w start >/dev/null
 PSQL=("${RUN[@]}" psql -X -q -h "$DIR" -p "$PORT" -U postgres -d postgres -v ON_ERROR_STOP=1)
 "${PSQL[@]}" -f "$HERE/00_mock_auth.sql"
+"${PSQL[@]}" -f "$HERE/01_mock_storage.sql"
 echo "== 001_schema.sql (1-ci dəfə)"; "${PSQL[@]}" -f "$HERE/../001_schema.sql"
 echo "== 001_schema.sql (2-ci dəfə)"; "${PSQL[@]}" -f "$HERE/../001_schema.sql"
+echo "== 002_storage.sql (2 dəfə)"; "${PSQL[@]}" -f "$HERE/../002_storage.sql"; "${PSQL[@]}" -f "$HERE/../002_storage.sql"
 echo "== RLS testləri"; "${PSQL[@]}" -f "$HERE/10_rls_test.sql"
 echo "== Eyni ad ilə eyni anda qeydiyyat"; "$HERE/20_race.sh" "${PSQL[@]}"
+echo "== Storage testləri"; "${PSQL[@]}" -f "$HERE/30_storage_test.sql"

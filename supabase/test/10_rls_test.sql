@@ -140,6 +140,25 @@ begin
   assert (select server_updated from public.items where id = 'b1') > t0, 'server_updated not bumped';
 end $$;
 
+-- Newer `updated` wins on the server too; every write gets a bigger server_seq
+do $$
+declare s0 bigint; s1 bigint; n int;
+begin
+  select server_seq into s0 from public.items where id = 'b1';
+  update public.items set data = '{"v":"old"}', updated = 1 where id = 'b1';   -- stored updated is 2
+  get diagnostics n = row_count; assert n = 0, 'older copy must be skipped';
+  assert (select data->>'v' from public.items where id = 'b1') is null, 'older copy overwrote newer';
+  -- the same through an upsert, as PostgREST sends it
+  insert into public.items (owner, id, type, data, updated) values (auth.uid(), 'b1', 'quote', '{"v":"old"}', 1)
+    on conflict (owner, id) do update set data = excluded.data, updated = excluded.updated;
+  assert (select data->>'v' from public.items where id = 'b1') is null, 'older upsert overwrote newer';
+  insert into public.items (owner, id, type, data, updated) values (auth.uid(), 'b1', 'quote', '{"v":"new"}', 5)
+    on conflict (owner, id) do update set data = excluded.data, updated = excluded.updated;
+  select server_seq into s1 from public.items where id = 'b1';
+  assert (select data->>'v' from public.items where id = 'b1') = 'new', 'newer upsert lost';
+  assert s1 > s0, 'server_seq not increased';
+end $$;
+
 -- ---------- back to A: data intact ----------
 set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
 do $$ begin

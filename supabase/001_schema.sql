@@ -106,17 +106,31 @@ create table if not exists public.items (
   constraint items_id_length check (length(id) between 1 and 200)
 );
 
+-- Sync cursor: every insert/update gets the next number, so a device can ask
+-- "what changed after N" and page through the answer without ties.
+create sequence if not exists public.items_seq;
+alter table public.items add column if not exists server_seq bigint not null default 0;
+
 -- Pull changes since the last sync; later: friends' / public feeds.
-create index if not exists items_owner_server_updated_idx on public.items (owner, server_updated);
+drop index if exists public.items_owner_server_updated_idx;
+create index if not exists items_owner_seq_idx on public.items (owner, server_seq);
 create index if not exists items_visibility_idx on public.items (visibility, server_updated) where visibility <> 'private' and not deleted;
 
+-- Stamps every write; on update the newer `updated` wins (the same rule as the app's mergeItems),
+-- so a device that pushes an older copy late can never overwrite a newer one.
 create or replace function public.items_touch()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
+  if tg_op = 'UPDATE' then
+    if new.updated < old.updated then
+      return null;   -- skip this row: the stored copy is newer
+    end if;
+  end if;
   new.server_updated := now();
+  new.server_seq := nextval('public.items_seq');
   return new;
 end;
 $$;
@@ -151,4 +165,7 @@ create policy "items: owner deletes" on public.items
 revoke all on public.items from anon;
 revoke all on public.items from authenticated;
 grant select, insert, update, delete on public.items to authenticated;
+-- items_touch runs as the writing user and needs the sequence.
+revoke all on sequence public.items_seq from anon, authenticated;
+grant usage on sequence public.items_seq to authenticated;
 -- anon gets nothing: every table above is revoked from it explicitly.
