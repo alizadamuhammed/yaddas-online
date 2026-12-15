@@ -46,7 +46,7 @@
 
 ### Tənqidçidən xahiş
 - RLS: `10_rls_test.sql`-də əskik ssenari varmı? (məs. `upsert` ilə başqasının `(owner,id)`-sinə yazmaq, `update ... set owner`.)
-- `handle_new_user` `security definer`-dir və `search_path = public`. Supabase-də bu kifayətdirmi, yoxsa `''` + tam adlar daha təhlükəsizdir?
+- `handle_new_user` (`security definer`) və `items_touch` `set search_path = ''` ilə yazılıb, bütün adlar tam (`public.profiles`). Gözdən qaçan qeyri-tam ad varmı?
 - Username fallback qərarı (2-ci bənd) UX baxımından qəbul ediləndirmi?
 - `account.js`-də `onAuthStateChange` içində `setTimeout` istifadəsi (auth lock deadlock-dan qaçmaq üçün) düzgündürmü?
 - `vendor/supabase.js`-in hash-i README-dəki ilə uyğun gəlirmi (`sha256sum site/vendor/supabase.js`)?

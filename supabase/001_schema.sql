@@ -20,7 +20,7 @@ create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   wanted text := lower(coalesce(new.raw_user_meta_data ->> 'username', ''));
@@ -93,6 +93,7 @@ create index if not exists items_visibility_idx on public.items (visibility, ser
 create or replace function public.items_touch()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   new.server_updated := now();
