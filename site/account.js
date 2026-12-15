@@ -46,7 +46,7 @@ async function accountChanged(event, session) {
   else if (!same) account.profile = cachedProfile(user) || { username: user.user_metadata?.username || null, loading: true };
   renderAccount();
   if (event === 'PASSWORD_RECOVERY') openAccount('newpass');
-  if (!same) for (const fn of accountListeners) { try { fn(account); } catch (e) { console.error(e); } }
+  if (!same || event === 'INITIAL_SESSION') for (const fn of accountListeners) { try { fn(account); } catch (e) { console.error(e); } }
   if (!user || (same && account.profile && !account.profile.loading)) return;
   const prof = await fetchProfile(user);
   if (seq !== accountSeq || account.user?.id !== user.id) return;   // signed out or switched meanwhile
@@ -240,6 +240,7 @@ accForm.addEventListener('submit', async e => {
 
 $('#acc-signout').addEventListener('click', async () => {
   if (!sb) return;
+  if (typeof cloudBeforeSignOut === 'function' && !cloudBeforeSignOut()) return;
   const { error } = await sb.auth.signOut();
   // Server unreachable: still forget the session on this device.
   if (error) await sb.auth.signOut({ scope: 'local' });

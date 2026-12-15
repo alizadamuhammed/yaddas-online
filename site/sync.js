@@ -3,7 +3,8 @@
 // user's own private repository. The token stays on this device
 // (localStorage) and is sent only to api.github.com.
 
-const SYNC_KEY = 'yaddas-online.sync';
+// Per account like the notes (see scopePrefix in app.js); signed out: 'yaddas-online.sync'.
+let SYNC_KEY = scopePrefix(scopeUid) + 'sync';
 const DATA_PATH = 'data.json';
 let syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null'); // { repo: 'owner/name', token }
 let syncTimer = null, syncRunning = false, syncAgain = false;
@@ -120,24 +121,29 @@ async function runSync() {
   if (!navigator.onLine) { setSyncStatus('offline'); return; }
   syncRunning = true;
   setSyncStatus('busy');
+  const scope = scopeUid;   // the account may change while we wait for GitHub
   try {
     // Pictures first, so another device never sees a record whose picture is missing;
     // books (big PDFs) last, so they never hold up the notes.
     await uploadPendingFiles(p => !p.startsWith('books/'));
     for (let attempt = 0; ; attempt++) {
       const remote = await fetchRemote();
+      if (scopeUid !== scope) return;
+      const before = canon(items);
       items = mergeItems(items, remote.items);
       saveLocal();
       render();
+      if (typeof scheduleCloud === 'function' && canon(items) !== before) scheduleCloud();
       if (canon(items) === canon(remote.items)) break;      // nothing new to send
       if (await pushRemote(items, remote.sha)) break;
       if (attempt >= 3) throw new Error('Başqa cihazla toqquşma, sonra yenidən cəhd ediləcək');
     }
     await uploadPendingFiles(p => p.startsWith('books/'));
+    if (scopeUid !== scope) return;
     localStorage.setItem(SYNC_KEY + '.last', Date.now());
     setSyncStatus('ok');
   } catch (err) {
-    setSyncStatus('error', err.message === 'Failed to fetch' ? 'İnternet bağlantısı yoxdur' : err.message);
+    if (scopeUid === scope) setSyncStatus('error', err.message === 'Failed to fetch' ? 'İnternet bağlantısı yoxdur' : err.message);
   } finally {
     syncRunning = false;
     if (syncAgain) { syncAgain = false; runSync(); }
@@ -150,26 +156,37 @@ function scheduleSync(delay = 1500) {
   syncTimer = setTimeout(runSync, delay);
 }
 
-function setSyncStatus(kind, detail = '') {
+// The header pill shows GitHub and the online account together; cloud.js fills cloudState.
+let ghState = { kind: 'off', detail: '' };
+let cloudState = null;   // { kind, detail, last } while signed in
+const SYNC_TEXT = { off: 'Sinxron deyil', busy: 'Sinxronlaşır…', offline: 'Offline', error: 'Sinxron xətası' };
+const SYNC_ORDER = ['error', 'busy', 'offline', 'ok', 'off'];
+
+function renderSyncPill() {
   const btn = $('#btn-sync');
+  const parts = [];
+  if (cloudState) parts.push({ name: 'Hesab', ...cloudState });
+  if (syncCfg) parts.push({ name: 'GitHub', ...ghState, last: +localStorage.getItem(SYNC_KEY + '.last') || 0 });
+  const kind = parts.map(p => p.kind).sort((a, b) => SYNC_ORDER.indexOf(a) - SYNC_ORDER.indexOf(b))[0] || 'off';
+  const last = parts.find(p => p.kind === 'ok')?.last;
+  btn.textContent = kind === 'ok' ? `Sinxron ✓ ${last ? hhmm(last) : ''}`.trim() : SYNC_TEXT[kind];
+  btn.dataset.state = kind;
+  const line = p => `${p.name}: ${p.kind === 'ok' ? '✓ ' + (p.last ? hhmm(p.last) : '') : (p.detail || SYNC_TEXT[p.kind])}`;
+  btn.title = parts.length ? parts.map(line).join('\n') + (kind === 'error' ? '\nYenidən cəhd üçün basın' : '') : 'Sinxronizasiyanı qur';
+}
+
+function setSyncStatus(kind, detail = '') {
+  ghState = { kind, detail };
+  renderSyncPill();
   const last = +localStorage.getItem(SYNC_KEY + '.last') || 0;
   const time = last ? hhmm(last) : '';
-  const text = {
-    off: 'Sinxron deyil',
-    busy: 'Sinxronlaşır…',
-    ok: `Sinxron ✓ ${time}`,
-    offline: 'Offline',
-    error: 'Sinxron xətası',
-  }[kind];
-  btn.textContent = text;
-  btn.dataset.state = kind;
-  btn.title = kind === 'error' ? `${detail} — yenidən cəhd üçün basın` : (syncCfg ? 'İndi sinxronlaşdır' : 'Sinxronizasiyanı qur');
   const msg = $('#sync-msg');
   msg.textContent = kind === 'error' ? detail : (kind === 'ok' ? `Qoşulub. Son sinxronizasiya: ${time}` : '');
   msg.classList.toggle('ok', kind === 'ok');
   $('#storage-note').textContent = syncCfg
     ? `Qeydlər GitHub-da (${syncCfg.repo}) saxlanılır və cihazlar arasında sinxronlaşır.`
-    : 'Qeydlər yalnız bu brauzerdə saxlanılır. Sinxronizasiyanı qoşun və ya vaxtaşırı yedəkləyin.';
+    : (cloudState ? 'Qeydlər online hesabınızda saxlanılır. GitHub sinxronu əlavə yedək kimi qoşula bilər.'
+      : 'Qeydlər yalnız bu brauzerdə saxlanılır. Sinxronizasiyanı qoşun və ya vaxtaşırı yedəkləyin.');
 }
 
 // Settings dialog
@@ -184,8 +201,10 @@ function openSettings() {
 }
 // The status pill only syncs; setup lives under ⚙.
 $('#btn-sync').addEventListener('click', () => {
-  if (!syncCfg) { openSettings(); return; }
-  if ($('#btn-sync').dataset.state === 'error' && !navigator.onLine) { setSyncStatus('offline'); return; }
+  if (!syncCfg && !cloudState) { openSettings(); return; }
+  if (cloudState) runCloud();
+  if (!syncCfg) return;
+  if (ghState.kind === 'error' && !navigator.onLine) { setSyncStatus('offline'); return; }
   runSync();
 });
 $('#btn-settings').addEventListener('click', openSettings);

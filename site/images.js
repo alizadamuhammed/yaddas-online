@@ -61,6 +61,7 @@ function imageUrl(path) {
   if (!imgUrls.has(path)) {
     const p = (async () => {
       let rec = await getImageRec(path).catch(() => null);
+      if (!rec && typeof cloudDownloadImage === 'function') rec = await cloudDownloadImage(path).catch(() => null);
       if (!rec && syncCfg) {
         const blob = await downloadImage(path);
         rec = { path, blob, pending: false };

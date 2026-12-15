@@ -3,7 +3,12 @@
 // Loaded first; images.js, sync.js, ocr.js, review.js add to it; main.js starts the app.
 
 // ---------- Local storage ----------
-const STORE_KEY = 'yaddas-online.v1';
+// Each online account keeps its own copy on this device ('yaddas-online.u.<uid>.…'),
+// apart from the notes made while signed out ('yaddas-online.v1'), so accounts never mix.
+const UID_KEY = 'yaddas-online.uid';   // the account this device was last signed in to
+const scopePrefix = uid => (uid ? `yaddas-online.u.${uid}.` : 'yaddas-online.');
+let scopeUid = (typeof SUPABASE_ANON_KEY === 'string' && SUPABASE_ANON_KEY) ? localStorage.getItem(UID_KEY) : null;
+let STORE_KEY = scopePrefix(scopeUid) + 'v1';
 
 function loadLocal() {
   try {
@@ -31,6 +36,7 @@ function changed() {
   saveLocal();
   render();
   scheduleSync();
+  if (typeof scheduleCloud === 'function') scheduleCloud();
 }
 
 // Change one record and stamp it.

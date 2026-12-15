@@ -1,8 +1,8 @@
 // Network first, so a new version shows up right away; cache as offline fallback.
 // Names start with 'yaddas-online-' so this app never touches the caches of the original app on the same domain.
-const CACHE = 'yaddas-online-v3';
+const CACHE = 'yaddas-online-v4';
 const CDN_CACHE = 'yaddas-online-cdn-v1';
-const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'images.js', 'sync.js', 'ocr.js', 'questions.js', 'drafts.js', 'review.js', 'home.js', 'pack.js', 'friends.js', 'books.js', 'config.js', 'account.js', 'main.js', 'vendor/supabase.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
+const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'images.js', 'sync.js', 'ocr.js', 'questions.js', 'drafts.js', 'review.js', 'home.js', 'pack.js', 'friends.js', 'books.js', 'config.js', 'account.js', 'cloud.js', 'main.js', 'vendor/supabase.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
