@@ -649,3 +649,14 @@ button.profile-card { width: 100%; background: var(--card); }
 .acc-avatar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #acc-uname-hint.bad { color: var(--danger); }
 #acc-uname-hint.good { color: var(--used); }
+
+/* Friends (stage 4) */
+.social-main { display: grid; gap: 10px; align-content: start; }
+.social-search { display: grid; gap: 4px; }
+.social-list { display: grid; gap: 6px; }
+.social-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.social-row .profile-card { flex: 1; }
+.social-row .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.social-row .acts button { font-size: .85rem; padding: 6px 10px; }
+.social-old { margin-top: 12px; }
+.menu-item.secondary { opacity: .75; font-size: .92rem; }

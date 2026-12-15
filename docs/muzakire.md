@@ -299,3 +299,82 @@
   - U+FE0F (emoji) icazəlidir. ZWJ (U+200D) qadağandır, ona görə ailə emojiləri işləməyəcək. Təqlidə qarşı qorunma daha vacibdir.
   - SQL testi: 5 yeni pis ad və bir emoji.
 - **8.** Klient artıq canvas → `toBlob('image/jpeg')` istifadə edir. Bucket-də 1 MB limit və yalnız `image/jpeg` icazəsi əvvəldən var idi. Məhdudiyyət 003-də şərh kimi sənədləşdirildi.
+
+## 2026-12-15 · Usta · Mərhələ 4 (Dostluq)
+
+### Server: `supabase/004_friends.sql`
+- **`friendships(requester, addressee, status, created_at, accepted_at)`**, PK `(requester, addressee)`.
+  - Hər iki istiqamət üçün unikallıq `least/greatest` indeksi ilə təmin olunur: bir cütün yalnız bir sətri ola bilər.
+  - Check: `requester <> addressee`, status yalnız `pending` və ya `accepted` olur.
+  - FK `profiles(id)`-yə qoyulub, `on delete cascade`.
+- **RLS:**
+  - select: yalnız iştirakçılar görür.
+  - insert: yalnız öz adından, yalnız `pending` və özünə yox.
+  - update: yalnız addressee, yalnız `pending → accepted`.
+  - delete: hər iki tərəf silə bilər (imtina, ləğv, dostluğu bitirmək).
+- **Grant-lar dardır:**
+  - insert yalnız `(requester, addressee)` sütunlarına verilib. `status='accepted'` ilə insert permission denied verir.
+  - update yalnız `(status)` sütununa verilib. requester, addressee və `accepted_at` dəyişdirilə bilmir.
+  - anon heç nə ala bilmir.
+- **Spam:**
+  - cavab gözləyən sorğu sayı ən çox 50-dir;
+  - gündə ən çox 30 yeni sorğu olur.
+  - Günlük limit ayrıca `friend_request_log` cədvəlində sayılır (RLS var, grant yoxdur). Səbəb: "göndər, ləğv et" dövrü sətir saxlamır, amma loga düşür.
+  - Trigger `security definer`-dir. Başqasının adından insert-i öz özünə rədd edir, ona görə başqasının limitini yandırmaq mümkün deyil.
+  - Xəta `P0001` kimi qayıdır, mətnində `today` və ya `pending` olur.
+- **`are_friends(a, b)`**: `security definer`, `search_path=''`, `stable`.
+  - Yalnız çağıranın özünün də daxil olduğu cütlər üçün cavab verir (`auth.uid() in (a,b)`).
+    Belə olmasa, istənilən istifadəçi başqa iki nəfərin dost olub-olmadığını yoxlaya bilərdi.
+  - Mərhələ 5-də items RLS-də `are_friends(owner, auth.uid())` kimi işləyəcək.
+- **Qərar:** qarşılıqlı sorğu avtomatik qəbul edilmir. B→A sorğusu varkən A→B göndərilsə, 23505 qayıdır.
+  Klient bunu izah edir və gələn sorğunu "Qəbul et" düyməsi ilə göstərir. Trigger-də gizli update daha qarışıq olardı.
+- **Test** (`test/50_friends_test.sql`, 3 istifadəçi + 60 əlavə). Yoxlanan hücumlar:
+  - başqasının adından sorğu;
+  - özünə sorğu;
+  - birbaşa `accepted` yazmaq;
+  - təkrar sorğu və əks istiqamətdə ikinci sətir;
+  - requester-in öz sorğusunu qəbul etməsi;
+  - kənar şəxsin görməsi, qəbul etməsi, silməsi, `truncate` və log oxuması;
+  - requester və ya `accepted_at` dəyişmək;
+  - `accepted → pending`;
+  - C-nin A–B dostluğunu `are_friends` ilə yoxlaması;
+  - 31-ci günlük sorğu və 51-ci gözləyən sorğu;
+  - anon-un oxuması və `are_friends` çağırması.
+- **Neqativ yoxlama:**
+  - select policy `true` ediləndə test "C sees A-B request" ilə yıxılır;
+  - `are_friends`-dən uid şərti silinəndə "C learned A-B friendship" ilə yıxılır;
+  - update `using`-ə requester əlavə ediləndə yıxılır.
+
+### Klient: `site/social.js`
+- Menyuda **"👥 Dostlar"** yalnız hesabla görünür. Gələn sorğu varsa, yanında "N sorğu" nişanı olur.
+  - Axtarış istifadəçi adının prefiksi ilə gedir: `ilike 'q%'`, `_` və `%` escape olunur, ən çox 10 nəticə, özü çıxarılır.
+  - Nəticədə vəziyyətə görə düymə göstərilir: "Sorğu göndər", "Sorğu göndərilib", "Qəbul et" və ya "Dostsunuz".
+  - Gələn sorğular: Qəbul et və İmtina.
+  - Gedən sorğular: Ləğv et.
+  - Dostlar siyahısı `profileCard` ilə göstərilir, "Dostluğu bitir" düyməsi təsdiq istəyir.
+- **Köhnə token üsulu:**
+  - hesabsız rejimdə heç nə dəyişmir;
+  - hesabla menyuda sona keçir və "Köhnə üsul (GitHub token): dostların qeydləri" adlanır;
+  - "Dostlar" pəncərəsinin altında da ona link var. Heç nə silinməyib.
+- Hesab dəyişəndə pəncərə bağlanır, siyahı və axtarış təmizlənir.
+- Xətalar Azərbaycanca göstərilir: 004 işlədilməyib, limitlər, internet, sessiya.
+- **Testlər** (`tests/social.test.js`, 4 test). Saxta PostgREST-ə `friendships` əlavə olundu (004-ün qaydaları ilə), profiles-ə isə `in`, `neq`, `ilike` prefiksi, `order` və `limit`.
+  Yoxlananlar:
+  - menyunun yeri;
+  - iki istifadəçinin tam axını: axtarış, sorğu, nişan, qəbul, dostlar, bitirmək;
+  - imtina və ləğv;
+  - qarşılıqlı sorğu;
+  - `_` axtarışda hərf kimi işləyir;
+  - 004 yoxdur və limit xətaları;
+  - hesab dəyişməsi.
+
+### Nəticə
+- `node --test tests/*.test.js`: 49/49.
+- `supabase/test/run.sh`: RLS, yarış, Storage, profil və dostluq testləri keçir.
+
+### Səhər istifadəçi üçün
+SQL Editor-da ardıcıllıq: 001, 002, 003, sonra 004. 003-ü yenidən işlətmək lazımdır, çünki görünən ad qaydası dəyişib.
+
+### Mərhələ 5 üçün qeydlər
+- Dostun statistikası (`profileCard`-dakı `stats`) hələ göstərilmir. Bunun üçün RPC lazımdır və gizli qeydlərin sayının kimə görünəcəyi qərar tələb edir.
+- `are_friends` hazırdır. items-in select policy-sinə `visibility='friends' and are_friends(owner, auth.uid())` əlavə olunacaq.

@@ -23,6 +23,24 @@ function startServer() {
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ server, base: `http://127.0.0.1:${server.address().port}/` })));
 }
 
+// PostgREST filters used by the app: eq, neq, in.(…), ilike/like with a trailing % (prefix).
+function filterRows(list, q, cols) {
+  for (const c of cols) {
+    const v = q.get(c);
+    if (v == null) continue;
+    const dot = v.indexOf('.'), op = v.slice(0, dot), val = v.slice(dot + 1);
+    if (op === 'eq') list = list.filter(r => String(r[c]) === val);
+    else if (op === 'neq') list = list.filter(r => String(r[c]) !== val);
+    else if (op === 'in') { const set = new Set(val.replace(/^\(|\)$/g, '').split(',').map(x => x.replace(/^"|"$/g, ''))); list = list.filter(r => set.has(String(r[c]))); }
+    else if (op === 'ilike' || op === 'like') {
+      const pre = val.replace(/[%*]$/, '').replace(/\\(.)/g, '$1');
+      if (/[%*_]/.test(val.replace(/\\./g, '').replace(/[%*]$/, ''))) throw new Error('mock: only prefix patterns, got ' + val);
+      list = list.filter(r => (op === 'ilike' ? String(r[c]).toLowerCase().startsWith(pre.toLowerCase()) : String(r[c]).startsWith(pre)));
+    } else throw new Error('mock: filter ' + op);
+  }
+  return list;
+}
+
 // Fake Supabase. users: email -> { password, confirmed, username, id }
 function fakeSupabase(opts = {}) {
   const state = {
@@ -34,6 +52,7 @@ function fakeSupabase(opts = {}) {
     seq: 0,
     files: new Map(),    // 'images/<uid>/<path>' -> { body: Buffer, type }
     failUpserts: 0,      // answer the next N upserts with 500
+    friendships: [],     // { requester, addressee, status, created_at, accepted_at }
   };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Expose-Headers': '*' };
   const json = (route, status, body) => route.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json', 'x-supabase-api-version': '2024-01-01' }, body: JSON.stringify(body) });
@@ -107,9 +126,12 @@ function fakeSupabase(opts = {}) {
         return json(route, 200, pick(list[0]));
       };
       let list = [...state.users.values()].map(profileOf);
-      if (q.get('id')) list = list.filter(r => r.id === eq('id'));
-      if (q.get('username')) list = list.filter(r => r.username === eq('username'));
-      if (req.method() === 'GET') return answer(list);
+      list = filterRows(list, q, ['id', 'username']);
+      if (req.method() === 'GET') {
+        if (q.get('order')) list.sort((a, b) => (a.username < b.username ? -1 : 1));
+        if (q.get('limit')) list = list.slice(0, +q.get('limit'));
+        return answer(list);
+      }
       if (req.method() === 'PATCH') {
         list = list.filter(r => r.id === hit[1].id);   // RLS: own row only
         if (!list.length) return answer([]);
@@ -122,6 +144,39 @@ function fakeSupabase(opts = {}) {
           return err(route, 409, '23505', 'duplicate key value violates unique constraint "profiles_username_lower_idx"');
         Object.assign(prof, body, { updated_at: new Date(Math.max(Date.now(), Date.parse(prof.updated_at) + 1)).toISOString() });
         return answer([prof]);
+      }
+    }
+    if (p === '/rest/v1/friendships') {
+      // Like 004_friends.sql: members see their rows; only the requester sends, only the addressee accepts.
+      const hit = byToken(req.headers().authorization);
+      if (!hit) return err(route, 401, 'PGRST301', 'JWT expired');
+      const uid = hit[1].id, q = url.searchParams;
+      if (state.noFriendships) return err(route, 404, 'PGRST205', 'Could not find the table public.friendships in the schema cache');
+      const mine = () => filterRows(state.friendships.filter(r => r.requester === uid || r.addressee === uid), q, ['requester', 'addressee', 'status']);
+      const cols = (q.get('select') || '*').split(',').map(c => c.trim());
+      const pick = r => (cols[0] === '*' ? r : Object.fromEntries(cols.map(c => [c, r[c]])));
+      if (req.method() === 'GET') return json(route, 200, mine().map(pick));
+      if (req.method() === 'POST') {
+        const r = { requester: uid, ...body };
+        if (r.requester !== uid || (r.status && r.status !== 'pending')) return err(route, 403, '42501', 'new row violates row-level security policy for table "friendships"');
+        if (r.addressee === uid) return err(route, 400, '23514', 'violates check constraint "friendships_not_self"');
+        if (state.friendships.some(f => (f.requester === uid && f.addressee === r.addressee) || (f.requester === r.addressee && f.addressee === uid)))
+          return err(route, 409, '23505', 'duplicate key value violates unique constraint "friendships_pair_idx"');
+        if (state.friendLimit != null && state.friendships.filter(f => f.requester === uid && f.status === 'pending').length >= state.friendLimit)
+          return err(route, 400, 'P0001', 'too many pending friend requests');
+        state.friendships.push({ requester: uid, addressee: r.addressee, status: 'pending', created_at: new Date().toISOString(), accepted_at: null });
+        return route.fulfill({ status: 201, headers: cors });
+      }
+      if (req.method() === 'PATCH') {
+        const rows = mine().filter(r => r.addressee === uid && r.status === 'pending');
+        if (body.status !== 'accepted' || Object.keys(body).length !== 1) return err(route, 403, '42501', 'permission denied');
+        for (const r of rows) Object.assign(r, { status: 'accepted', accepted_at: new Date().toISOString() });
+        return json(route, 200, rows.map(pick));
+      }
+      if (req.method() === 'DELETE') {
+        const gone = new Set(mine());
+        state.friendships = state.friendships.filter(r => !gone.has(r));
+        return route.fulfill({ status: 204, headers: cors });
       }
     }
     if (p === '/rest/v1/rpc/username_available') {

@@ -125,7 +125,8 @@
         <button class="menu-item" data-go="tags"><span class="mi">#</span><span>Teqləri idarə et</span></button>
         <label class="menu-item filebtn" id="pack-label"><span class="mi">📦</span><span>Kart paketini aç (seçərək əlavə et)</span>
           <input type="file" id="file-pack" accept="application/json,.json" hidden></label>
-        <button class="menu-item" id="btn-friends"><span class="mi">👥</span><span>Dostların qeydləri</span><span class="badge soft" id="count-friends"></span></button>
+        <button class="menu-item" id="btn-social" hidden><span class="mi">👥</span><span>Dostlar</span><span class="badge soft" id="count-social"></span></button>
+        <button class="menu-item" id="btn-friends"><span class="mi">👥</span><span id="btn-friends-label">Dostların qeydləri</span><span class="badge soft" id="count-friends"></span></button>
         <button class="menu-item" id="btn-account-menu"><span class="mi">👤</span><span>Hesab</span><span class="count" id="account-name"></span></button>
         <button class="menu-item" data-go="settings" id="btn-settings"><span class="mi">⚙</span><span>Ayarlar, sinxronizasiya, yedək</span></button>
       </div>
@@ -463,6 +464,30 @@
     </div>
   </dialog>
 
+  <!-- Friends with an online account (stage 4) -->
+  <dialog id="social-dialog">
+    <div class="view-head pick-head">
+      <div class="pick-title"><b>Dostlar</b></div>
+      <span class="spacer"></span>
+      <button type="button" id="social-refresh" class="icon-btn" aria-label="Yenilə" title="Yenilə">↻</button>
+      <button type="button" id="social-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
+    </div>
+    <div class="view-main social-main">
+      <label class="social-search">İstifadəçi adı ilə axtar
+        <input type="search" id="social-q" placeholder="məs. aysel" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20">
+      </label>
+      <div id="social-results" class="social-list"></div>
+      <p id="social-msg" class="msg" role="status"></p>
+      <section id="social-in-box" hidden><h3 class="set-h">Gələn sorğular</h3><div id="social-in" class="social-list"></div></section>
+      <section id="social-out-box" hidden><h3 class="set-h">Göndərdiyiniz sorğular</h3><div id="social-out" class="social-list"></div></section>
+      <section><h3 class="set-h">Dostlarınız <span id="social-count" class="muted"></span></h3>
+        <div id="social-friends" class="social-list"></div>
+        <p id="social-empty" class="muted" hidden>Hələ dostunuz yoxdur. Yuxarıda istifadəçi adı ilə axtarıb sorğu göndərin.</p>
+      </section>
+      <p class="muted small-note social-old"><button type="button" id="social-old" class="link">Köhnə üsul: GitHub tokeni ilə dostların qeydləri →</button></p>
+    </div>
+  </dialog>
+
   <dialog id="sync-dialog">
     <form id="sync-form">
       <h2>Ayarlar</h2>
@@ -574,6 +599,7 @@
   <script src="account.js"></script>
   <script src="cloud.js"></script>
   <script src="profile.js"></script>
+  <script src="social.js"></script>
   <script src="main.js"></script>
 </body>
 </html>
