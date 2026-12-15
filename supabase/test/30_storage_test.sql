@@ -37,6 +37,21 @@ begin
     raise exception 'FAIL: B moved a file into A folder';
   exception when insufficient_privilege then null;
   end;
+  -- Without WHERE no SELECT policy is consulted: only the update policy's WITH CHECK
+  -- stands between B and A's folder (a WHERE clause would hide a lax WITH CHECK).
+  begin
+    update storage.objects set name = 'aaaaaaaa-0000-0000-0000-000000000001/images/moved2.jpg';
+    raise exception 'FAIL: B moved a file into A folder (no WHERE)';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update storage.objects set name = 'loose.jpg';
+    raise exception 'FAIL: B moved a file out of any folder';
+  exception when insufficient_privilege then null;
+  end;
+  -- Moving inside one's own folder still works.
+  update storage.objects set name = 'bbbbbbbb-0000-0000-0000-000000000002/images/b2.jpg';
+  get diagnostics n = row_count; assert n = 1, 'B cannot rename own file';
 end $$;
 
 reset request.jwt.claim.sub;
