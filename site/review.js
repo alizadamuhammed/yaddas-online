@@ -6,9 +6,60 @@
 
 const isCard = it => it.type === 'fact' && !it.deleted && !!it.answer?.trim();
 
+// ---------- Hiding the answer in the text ----------
+// Pack cards are written as stories and usually say the answer themselves ("Tomas Hardinin…" for
+// "Tomas Hardi"). Before the answer is shown, its words are replaced by "___" in the text.
+// The answer's main part counts (quotes and a part in brackets dropped); "A / B" and "A, B" are
+// alternatives. Words of 4+ letters match by stem (Azerbaijani suffixes: "Hardinin" for "Hardi");
+// shorter words and numbers only as a whole word, or (3 letters) inside the whole answer phrase.
+const MASK = '___';
+const WORD_RE = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+function answerParts(answer) {
+  let main = String(answer || '').replace(/\([^)]*\)/g, ' ');
+  if (!main.trim()) main = String(answer || '').replace(/[()]/g, ' ');
+  return main.split(/\s*[\/;,]\s*|\s+(?:və ya|və|or)\s+/u)
+    .map(p => [...p.matchAll(WORD_RE)].map(m => fold(m[0])))
+    .filter(ws => ws.length);
+}
+function wordMatches(tok, w, inPhrase = false) {
+  if (tok === w || tok.startsWith(w + '-') || tok.startsWith(w + "'") || tok.startsWith(w + '’')) return true;
+  if (inPhrase && w.length === 3 && !/^\p{N}+$/u.test(w)) return tok.startsWith(w);   // "yanar kolun" for "yanar kol"
+  if (w.length < 4 || /^\p{N}+$/u.test(w)) return false;
+  const stem = w.length <= 5 ? w : w.slice(0, Math.max(5, w.length - 2));
+  return tok.startsWith(stem);
+}
+function maskAnswer(text, answer) {
+  text = String(text || '');
+  const parts = answerParts(answer);
+  if (!parts.length) return text;
+  const toks = [...text.matchAll(WORD_RE)].map(m => ({ i: m.index, end: m.index + m[0].length, f: fold(m[0]) }));
+  const hide = new Set();
+  for (let t = 0; t < toks.length; t++) {
+    for (const ws of parts) {
+      // The whole phrase here (short words included)?
+      if (t + ws.length <= toks.length && ws.every((w, k) => wordMatches(toks[t + k].f, w, ws.length > 1))) {
+        for (let k = 0; k < ws.length; k++) hide.add(t + k);
+      }
+      // Any long word of it on its own.
+      if (ws.some(w => w.length >= 4 && wordMatches(toks[t].f, w))) hide.add(t);
+    }
+  }
+  if (!hide.size) return text;
+  let out = '', pos = 0;
+  for (let t = 0; t < toks.length; t++) {
+    if (!hide.has(t)) continue;
+    const gap = text.slice(pos, toks[t].i);
+    // Neighbouring hidden words become one gap: the number of words would be a hint.
+    if (out.endsWith(MASK) && /^\s*$/.test(gap)) { pos = toks[t].end; continue; }
+    out += gap + MASK;
+    pos = toks[t].end;
+  }
+  return out + text.slice(pos);
+}
+
 const RV_OPTS_KEY = 'yaddas-online.rvopts';
 const rvOpts = Object.assign(
-  { tags: [], mode: 'and', only: 'all', star: false, count: 20, timer: 0 },
+  { tags: [], mode: 'and', only: 'all', star: false, count: 20, timer: 0, mask: true },
   JSON.parse(localStorage.getItem(RV_OPTS_KEY) || '{}'),
 );
 const saveRvOpts = () => localStorage.setItem(RV_OPTS_KEY, JSON.stringify(rvOpts));
@@ -40,7 +91,7 @@ function startReview(list, opts = rvOpts) {
   rv = {
     queue: shuffle(list).slice(0, n).map(i => i.id),
     i: 0, revealed: false, timedOut: false,
-    opts: { tags: [...opts.tags], mode: opts.mode, only: opts.only, star: opts.star, count: opts.count, timer: +opts.timer || 0 },
+    opts: { tags: [...opts.tags], mode: opts.mode, only: opts.only, star: opts.star, count: opts.count, timer: +opts.timer || 0, mask: opts.mask !== false },
     started: Date.now(), shownAt: 0, results: [], saved: false,
   };
   render();
@@ -259,6 +310,7 @@ function reviewHomeView() {
     el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Hər suala vaxt' }),
       segmented([[0, 'Yox'], [5, '5 san'], [7, '7'], [10, '10'], [15, '15'], [30, '30']], rvOpts.timer, v => set({ timer: v }))),
     el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: rvOpts.star, onchange: e => set({ star: e.target.checked }) }), ' Yalnız ulduzlular'),
+    el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: rvOpts.mask !== false, onchange: e => set({ mask: e.target.checked }) }), ' Mətndə cavabı gizlət (___)'),
     el('button', {
       type: 'button', className: 'primary big start', disabled: !n,
       textContent: n ? `▶ Başla: ${n} sual` + (rvOpts.timer ? ` · ${rvOpts.timer} san` : '') : 'Bu seçimə uyğun kart yoxdur',
@@ -290,9 +342,14 @@ function reviewCardView() {
   if (!rv.revealed) addTapReveal(card);
   if (it.tags?.length) { card.classList.add('tinted'); card.style = tagStyle(it.tags[0]); }
   if (rv.revealed && !rv.timedOut) addSwipe(card);
-  card.append(el('p', { className: 'card-q', textContent: it.text }));
+  // The question: the card's own review question if it has one (the text then comes with the answer),
+  // else the text with the answer's words hidden until the answer is shown.
+  const prompt = String(it.prompt || '').trim();
+  if (prompt) card.append(el('p', { className: 'card-q', textContent: prompt }));
+  else card.append(el('p', { className: 'card-q', textContent: rv.revealed || rv.opts.mask === false ? it.text : maskAnswer(it.text, it.answer) }));
   if (rv.revealed) {
     card.append(el('p', { className: 'card-a', textContent: it.answer }));
+    if (prompt) card.append(el('p', { className: 'card-text', textContent: it.text }));
     if (rv.timedOut) card.append(el('p', { className: 'timeout', textContent: '⏱ Vaxt bitdi: bilmədin sayıldı' }));
     const meta = [it.source, ...(it.tags || []).map(t => '#' + t)].filter(Boolean).join(' · ');
     if (meta) card.append(el('p', { className: 'meta', textContent: meta }));

@@ -207,7 +207,7 @@ const $ = sel => document.querySelector(sel);
 
 // ---------- Filtering ----------
 function haystack(it) {
-  const parts = [it.text, it.answer, it.source, it.author, it.page, it.note, it.link, (it.tags || []).join(' ')];
+  const parts = [it.text, it.answer, it.prompt, it.source, it.author, it.page, it.note, it.link, (it.tags || []).join(' ')];
   if (it.type === 'question') parts.push(it.accept, it.reject, it.comment, it.sources, it.theme, it.venue,
     ...(it.rows || []).flatMap(r => [r.q, r.a]));
   return fold(parts.join(' \n '));
@@ -486,6 +486,7 @@ function openEditor(it = null, prefill = null) {
 
   form.text.value = it?.text ?? pre?.text ?? '';
   form.answer.value = it?.answer ?? '';
+  form.prompt.value = it?.prompt ?? '';
   form.link.value = it?.link ?? '';
   form.source.value = it?.source ?? pre?.source ?? '';
   form.author.value = it?.author ?? pre?.author ?? '';
@@ -561,7 +562,12 @@ function submitEditor() {
     ...readVisField(form),
   };
   if (draftBook) Object.assign(data, draftBook);
-  if (type === 'fact') data.answer = form.answer.value.trim();
+  if (type === 'fact') {
+    data.answer = form.answer.value.trim();
+    // The review question: optional; not written at all while it was never used.
+    const prompt = form.prompt.value.trim();
+    if (prompt || byId(editingId)?.prompt) data.prompt = prompt;
+  }
   if (type === 'quote') Object.assign(data, {
     author: form.author.value.trim(),
     page: form.page.value.trim(),

@@ -687,3 +687,4 @@ button.profile-card { width: 100%; background: var(--card); }
 .item .from-pack p { margin: 2px 0; }
 .item .from-pack details { margin-top: 4px; }
 .item .from-pack summary { cursor: pointer; color: var(--accent); }
+.card .card-text { white-space: pre-wrap; margin: 0; line-height: 1.5; }
