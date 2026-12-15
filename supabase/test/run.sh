@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs the schema twice on a throw-away local PostgreSQL 16 and checks RLS.
+# Usage: supabase/test/run.sh   (needs /usr/lib/postgresql/16/bin; runs as the postgres user if root)
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BIN=/usr/lib/postgresql/16/bin
+DIR="$(mktemp -d)"
+PORT=54329
+RUN=(); [ "$(id -u)" = 0 ] && { chown postgres "$DIR"; RUN=(runuser -u postgres --); }
+cleanup() { "${RUN[@]}" "$BIN/pg_ctl" -D "$DIR/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$DIR"; }
+trap cleanup EXIT
+"${RUN[@]}" "$BIN/initdb" -D "$DIR/data" -U postgres -A trust >/dev/null
+"${RUN[@]}" "$BIN/pg_ctl" -D "$DIR/data" -o "-p $PORT -k $DIR -c listen_addresses=''" -w start >/dev/null
+PSQL=("${RUN[@]}" psql -X -q -h "$DIR" -p "$PORT" -U postgres -d postgres -v ON_ERROR_STOP=1)
+"${PSQL[@]}" -f "$HERE/00_mock_auth.sql"
+echo "== 001_schema.sql (1-ci dəfə)"; "${PSQL[@]}" -f "$HERE/../001_schema.sql"
+echo "== 001_schema.sql (2-ci dəfə)"; "${PSQL[@]}" -f "$HERE/../001_schema.sql"
+echo "== RLS testləri"; "${PSQL[@]}" -f "$HERE/10_rls_test.sql"
