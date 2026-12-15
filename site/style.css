@@ -71,7 +71,7 @@ h3 { margin: 24px 0 10px; font-size: 1.05rem; }
 
 /* ---------- Controls ---------- */
 input, textarea, select, button { font: inherit; color: inherit; }
-input[type=text], input[type=search], input[type=password], textarea, select {
+input[type=text], input[type=search], input[type=password], input[type=email], input[type=url], textarea, select {
   width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--card);
 }
@@ -619,3 +619,10 @@ label.menu-item { cursor: pointer; display: flex; align-items: center; }
 .friend-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .friends-howto { font-size: .85rem; }
 .friends-howto ol { padding-left: 18px; margin: 4px 0; }
+
+/* ---------- Online account ---------- */
+.acc-pill { font-size: .8rem; padding: 4px 10px; border-radius: 999px; color: var(--accent); background: var(--accent-soft); border-color: transparent; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.small-note { font-size: .78rem; }
+.acc-me { display: grid; gap: 4px; }
+#account-form .seg { width: 100%; }
+#account-form .seg button { flex: 1; }

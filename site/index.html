@@ -17,6 +17,7 @@
     <div class="titlebar">
       <h1 id="page-title">Bu gün</h1>
       <div class="top-actions">
+        <button id="btn-account" class="acc-pill" hidden title="Hesab"></button>
         <button id="btn-sync" class="sync" data-state="off" title="İndi sinxronlaşdır">Sinxron deyil</button>
         <button id="btn-menu" class="icon-btn menu-btn" title="Daha çox" aria-label="Menyu">☰<span class="dot" id="menu-dot" hidden></span></button>
       </div>
@@ -123,6 +124,7 @@
         <label class="menu-item filebtn" id="pack-label"><span class="mi">📦</span><span>Kart paketini aç (seçərək əlavə et)</span>
           <input type="file" id="file-pack" accept="application/json,.json" hidden></label>
         <button class="menu-item" id="btn-friends"><span class="mi">👥</span><span>Dostların qeydləri</span><span class="badge soft" id="count-friends"></span></button>
+        <button class="menu-item" id="btn-account-menu"><span class="mi">👤</span><span>Hesab</span><span class="count" id="account-name"></span></button>
         <button class="menu-item" data-go="settings" id="btn-settings"><span class="mi">⚙</span><span>Ayarlar, sinxronizasiya, yedək</span></button>
       </div>
     </div>
@@ -493,6 +495,47 @@
     </form>
   </dialog>
 
+  <!-- Online account (Supabase) -->
+  <dialog id="account-dialog">
+    <form id="account-form" novalidate>
+      <h2 id="acc-title">Hesab</h2>
+      <div data-acc="off">
+        <p><b>Online hesab hələ qoşulmayıb.</b></p>
+        <p class="muted">Tezliklə burada hesab açıb qeydlərinizi bütün cihazlarda saxlaya və dostlarla paylaşa biləcəksiniz.
+          İndilik qeydlər bu cihazda (və GitHub sinxronu qoşulubsa, orada) qalır.</p>
+      </div>
+      <div class="seg" data-acc="signin signup">
+        <button type="button" data-mode="signin">Giriş</button>
+        <button type="button" data-mode="signup">Qeydiyyat</button>
+      </div>
+      <p class="muted" data-acc="reset">Emailinizi yazın: parolu yeniləmək üçün link göndərəcəyik.</p>
+      <p class="muted" data-acc="newpass">Yeni parolu yazın.</p>
+      <label data-acc="signup">İstifadəçi adı
+        <input name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="məs. aysel_m">
+        <span class="muted small-note">3–20 simvol: kiçik latın hərfləri, rəqəm və _</span>
+      </label>
+      <label data-acc="signin signup reset">Email
+        <input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false">
+      </label>
+      <label data-acc="signin signup newpass">Parol
+        <input name="password" type="password" autocomplete="current-password" minlength="6">
+      </label>
+      <p data-acc="signin"><button type="button" id="acc-forgot" class="link">Parolu unutmusunuz?</button></p>
+      <p data-acc="reset"><button type="button" id="acc-back" class="link">← Girişə qayıt</button></p>
+      <div data-acc="me" class="acc-me">
+        <p><span class="muted">İstifadəçi adı:</span> <b id="acc-username"></b></p>
+        <p><span class="muted">Email:</span> <span id="acc-email"></span></p>
+      </div>
+      <p id="acc-msg" class="msg" role="status"></p>
+      <menu>
+        <button type="button" id="acc-signout" class="danger" data-acc="me">Çıxış</button>
+        <span class="spacer"></span>
+        <button type="button" id="acc-close">Bağla</button>
+        <button type="submit" id="acc-submit" class="primary" data-acc="signin signup reset newpass">Daxil ol</button>
+      </menu>
+    </form>
+  </dialog>
+
   <script src="app.js"></script>
   <script src="images.js"></script>
   <script src="sync.js"></script>
@@ -504,6 +547,8 @@
   <script src="pack.js"></script>
   <script src="friends.js"></script>
   <script src="books.js"></script>
+  <script src="config.js"></script>
+  <script src="account.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

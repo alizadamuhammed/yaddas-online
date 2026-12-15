@@ -1,0 +1,224 @@
+'use strict';
+// Online account (Supabase Auth): sign up, sign in, sign out, password reset.
+// Off when SUPABASE_ANON_KEY (config.js) is empty: the app then works exactly as before.
+// The library (vendor/supabase.js) is loaded only when a key is set.
+
+const AUTH_KEY = 'yaddas-online.auth';
+const onlineEnabled = typeof SUPABASE_ANON_KEY === 'string' && SUPABASE_ANON_KEY.length > 0;
+let sb = null;                                  // Supabase client, once loaded
+const account = { user: null, profile: null };  // signed-in user and their profile row
+const accountListeners = [];                    // later stages: fn(account) on every change
+const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+
+function loadSupabaseLib() {
+  if (window.supabase?.createClient) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    document.head.append(el('script', { src: 'vendor/supabase.js', onload: ok, onerror: () => fail(new Error('lib')) }));
+  });
+}
+
+let sbReady = null;
+function initSupabase() {
+  if (!onlineEnabled) return Promise.resolve(null);
+  sbReady ??= loadSupabaseLib().then(() => {
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { storageKey: AUTH_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    });
+    sb.auth.onAuthStateChange((event, session) => {
+      // Do not call Supabase inside this callback (it holds the auth lock).
+      setTimeout(() => accountChanged(event, session), 0);
+    });
+    return sb;
+  }).catch(err => { sbReady = null; throw err; });
+  return sbReady;
+}
+
+async function accountChanged(event, session) {
+  const user = session?.user ?? null;
+  const same = user?.id === account.user?.id;
+  account.user = user;
+  if (!user) account.profile = null;
+  else if (!same || !account.profile) account.profile = await fetchProfile(user);
+  renderAccount();
+  if (event === 'PASSWORD_RECOVERY') openAccount('newpass');
+  for (const fn of accountListeners) { try { fn(account); } catch (e) { console.error(e); } }
+}
+
+async function fetchProfile(user) {
+  try {
+    const { data, error } = await sb.from('profiles').select('username, display_name, avatar_path').eq('id', user.id).maybeSingle();
+    if (error) throw error;
+    if (data) return data;
+  } catch { /* offline or table missing: fall back to sign-up metadata */ }
+  const u = user.user_metadata?.username;
+  return u ? { username: u, display_name: null, avatar_path: null } : null;
+}
+
+const accountName = () => account.profile?.username || account.user?.email?.split('@')[0] || '';
+
+function renderAccount() {
+  const pill = $('#btn-account');
+  pill.hidden = !account.user;
+  pill.textContent = account.user ? '👤 ' + accountName() : '';
+  $('#account-name').textContent = account.user ? accountName() : '';
+  if (accDialog.open && account.user && accMode !== 'newpass') setAccMode('me');
+  if (accDialog.open && !account.user && accMode === 'me') setAccMode('signin');
+}
+
+// ---------- Error messages in Azerbaijani ----------
+const AUTH_ERRORS = {
+  invalid_credentials: 'Email və ya parol yanlışdır.',
+  email_not_confirmed: 'Email hələ təsdiqlənməyib. Poçtunuzdakı təsdiq linkinə basın (spam qovluğuna da baxın), sonra yenidən daxil olun.',
+  user_already_exists: 'Bu email ilə artıq hesab var. “Giriş”ə keçin və ya parolu bərpa edin.',
+  email_exists: 'Bu email ilə artıq hesab var. “Giriş”ə keçin və ya parolu bərpa edin.',
+  weak_password: 'Parol çox zəifdir: ən azı 6 simvol olsun, hərf və rəqəm qarışıq olsa daha yaxşıdır.',
+  same_password: 'Yeni parol köhnəsi ilə eynidir.',
+  email_address_invalid: 'Bu email ünvanı qəbul olunmadı. Düzgün yazıldığını yoxlayın.',
+  validation_failed: 'Məlumat düzgün deyil. Email və parolu yoxlayın.',
+  signup_disabled: 'Yeni qeydiyyat hazırda bağlıdır.',
+  email_provider_disabled: 'Email ilə qeydiyyat hazırda bağlıdır.',
+  over_email_send_rate_limit: 'Çox tez-tez məktub istənildi. Bir neçə dəqiqə gözləyib yenidən cəhd edin.',
+  over_request_rate_limit: 'Çox sayda cəhd oldu. Bir az gözləyib yenidən cəhd edin.',
+  user_not_found: 'Belə istifadəçi tapılmadı.',
+  session_not_found: 'Sessiyanın vaxtı bitib. Yenidən daxil olun.',
+  unexpected_failure: 'Serverdə gözlənilməz xəta oldu. Bir az sonra yenidən cəhd edin.',
+};
+// Older servers send no code: match on the English message instead.
+const AUTH_MESSAGES = [
+  [/invalid login credentials/i, 'invalid_credentials'],
+  [/email not confirmed/i, 'email_not_confirmed'],
+  [/already (been )?registered|already exists/i, 'user_already_exists'],
+  [/password should be|weak password/i, 'weak_password'],
+  [/rate limit|too many/i, 'over_request_rate_limit'],
+  [/signups? not allowed|signups? (are )?disabled/i, 'signup_disabled'],
+  [/invalid.*email|email.*invalid/i, 'email_address_invalid'],
+  [/database error saving new user/i, 'unexpected_failure'],
+];
+function authErrorText(err) {
+  if (!err) return '';
+  const msg = String(err.message || err);
+  if (err.name === 'AuthRetryableFetchError' || /failed to fetch|networkerror|load failed/i.test(msg) || !navigator.onLine)
+    return 'İnternet bağlantısı yoxdur və ya server cavab vermir.';
+  if (msg === 'lib') return 'Hesab kitabxanası yüklənmədi. İnterneti yoxlayıb səhifəni yeniləyin.';
+  const code = AUTH_ERRORS[err.code] ? err.code : AUTH_MESSAGES.find(([re]) => re.test(msg))?.[1];
+  return AUTH_ERRORS[code] || `Xəta: ${msg}`;
+}
+
+// ---------- Dialog ----------
+const accDialog = $('#account-dialog');
+const accForm = $('#account-form');
+let accMode = 'signin';   // 'off' | 'signin' | 'signup' | 'reset' | 'newpass' | 'me'
+const ACC_TITLES = { off: 'Hesab', signin: 'Hesaba giriş', signup: 'Yeni hesab', reset: 'Parolu bərpa et', newpass: 'Yeni parol', me: 'Hesab' };
+const ACC_SUBMIT = { signin: 'Daxil ol', signup: 'Qeydiyyatdan keç', reset: 'Link göndər', newpass: 'Parolu dəyiş' };
+
+function accMsg(text, ok = false) {
+  const m = $('#acc-msg');
+  m.textContent = text;
+  m.classList.toggle('ok', ok);
+}
+
+function setAccMode(mode) {
+  if (mode !== accMode) accMsg('');   // a message stays while the mode stays (e.g. "Daxil oldunuz.")
+  accMode = mode;
+  accForm.querySelectorAll('[data-acc]').forEach(n => { n.hidden = !n.dataset.acc.split(' ').includes(mode); });
+  accForm.querySelectorAll('.seg [data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  $('#acc-title').textContent = ACC_TITLES[mode];
+  $('#acc-submit').textContent = ACC_SUBMIT[mode] || '';
+  accForm.password.autocomplete = mode === 'signin' ? 'current-password' : 'new-password';
+  if (mode === 'me') {
+    $('#acc-username').textContent = accountName();
+    $('#acc-email').textContent = account.user?.email || '';
+  }
+}
+
+async function openAccount(mode) {
+  $('#menu-sheet').open && $('#menu-sheet').close();
+  if (!onlineEnabled) { setAccMode('off'); accDialog.open || accDialog.showModal(); return; }
+  if (!accDialog.open) accMsg('');
+  setAccMode(mode || (account.user ? 'me' : 'signin'));
+  accDialog.open || accDialog.showModal();
+  try { await initSupabase(); } catch (err) { accMsg(authErrorText(err)); }
+}
+
+$('#btn-account-menu').addEventListener('click', () => openAccount());
+$('#btn-account').addEventListener('click', () => openAccount());
+$('#acc-close').addEventListener('click', () => accDialog.close());
+accForm.querySelectorAll('.seg [data-mode]').forEach(b => b.addEventListener('click', () => setAccMode(b.dataset.mode)));
+$('#acc-forgot').addEventListener('click', () => setAccMode('reset'));
+$('#acc-back').addEventListener('click', () => setAccMode('signin'));
+accForm.username.addEventListener('input', e => {
+  const v = e.target.value.toLowerCase().replace(/\s/g, '_');
+  if (v !== e.target.value) e.target.value = v;
+});
+
+// Where links in sign-up and reset emails lead back to.
+const appUrl = () => location.origin + location.pathname;
+
+accForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!['signin', 'signup', 'reset', 'newpass'].includes(accMode)) return;
+  const email = accForm.email.value.trim();
+  const password = accForm.password.value;
+  const username = accForm.username.value.trim().toLowerCase();
+  if (accMode !== 'newpass' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { accMsg('Email ünvanını düzgün yazın.'); return; }
+  if (accMode === 'signup' && !USERNAME_RE.test(username)) { accMsg('İstifadəçi adı 3–20 simvol olmalıdır: kiçik latın hərfləri, rəqəm və _.'); return; }
+  if (accMode !== 'reset' && password.length < 6) { accMsg('Parol ən azı 6 simvol olmalıdır.'); return; }
+
+  const btn = $('#acc-submit');
+  btn.disabled = true;
+  accMsg('Gözləyin…', true);
+  try {
+    await initSupabase();
+    if (accMode === 'signin') {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      accForm.password.value = '';
+      setAccMode('me');
+      accMsg('Daxil oldunuz.', true);
+    } else if (accMode === 'signup') {
+      const { data, error } = await sb.auth.signUp({
+        email, password,
+        options: { data: { username }, emailRedirectTo: appUrl() },
+      });
+      if (error) throw error;
+      accForm.password.value = '';
+      // With email confirmation on, an existing address comes back as a user with no identities.
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw { code: 'user_already_exists' };
+      if (!data.session) {
+        setAccMode('signin');
+        accForm.email.value = email;
+        accMsg(`Təsdiq məktubu ${email} ünvanına göndərildi. Məktubdakı linkə basın (spam qovluğuna da baxın), sonra burada daxil olun.`, true);
+      } else {
+        setAccMode('me');
+        accMsg('Hesab yaradıldı, daxil oldunuz.', true);
+      }
+    } else if (accMode === 'reset') {
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+      if (error) throw error;
+      accMsg('Bu email ilə hesab varsa, parolu yeniləmək üçün link göndərildi. Linkə basanda bu sayt açılacaq və yeni parol soruşulacaq.', true);
+    } else if (accMode === 'newpass') {
+      const { error } = await sb.auth.updateUser({ password });
+      if (error) throw error;
+      accForm.password.value = '';
+      setAccMode('me');
+      accMsg('Parol dəyişdirildi.', true);
+    }
+  } catch (err) {
+    accMsg(authErrorText(err));
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#acc-signout').addEventListener('click', async () => {
+  if (!sb) return;
+  const { error } = await sb.auth.signOut();
+  // Server unreachable: still forget the session on this device.
+  if (error) await sb.auth.signOut({ scope: 'local' });
+  accDialog.close();
+});
+
+// A saved session or a link from an email: start the client right away.
+if (onlineEnabled && (localStorage.getItem(AUTH_KEY) || /access_token=|type=recovery|[?&]code=|error_description=/.test(location.hash + location.search))) {
+  initSupabase().catch(() => {});
+}
