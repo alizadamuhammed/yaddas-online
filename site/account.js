@@ -33,28 +33,54 @@ function initSupabase() {
   return sbReady;
 }
 
+// Every auth event bumps this; a profile that arrives after a newer event is dropped.
+let accountSeq = 0;
+const PROFILE_CACHE = uid => `yaddas-online.profile.${uid}`;
+
 async function accountChanged(event, session) {
+  const seq = ++accountSeq;
   const user = session?.user ?? null;
   const same = user?.id === account.user?.id;
   account.user = user;
   if (!user) account.profile = null;
-  else if (!same || !account.profile) account.profile = await fetchProfile(user);
+  else if (!same) account.profile = cachedProfile(user) || { username: user.user_metadata?.username || null, loading: true };
   renderAccount();
   if (event === 'PASSWORD_RECOVERY') openAccount('newpass');
-  for (const fn of accountListeners) { try { fn(account); } catch (e) { console.error(e); } }
+  if (!same) for (const fn of accountListeners) { try { fn(account); } catch (e) { console.error(e); } }
+  if (!user || (same && account.profile && !account.profile.loading)) return;
+  const prof = await fetchProfile(user);
+  if (seq !== accountSeq || account.user?.id !== user.id) return;   // signed out or switched meanwhile
+  account.profile = prof;
+  renderAccount();
 }
 
+function cachedProfile(user) {
+  try { return JSON.parse(localStorage.getItem(PROFILE_CACHE(user.id))); } catch { return null; }
+}
+
+// The real profile row. Offline: the last one seen on this device, else nothing
+// (never the name asked for at sign-up: it may have been taken and replaced).
 async function fetchProfile(user) {
   try {
     const { data, error } = await sb.from('profiles').select('username, display_name, avatar_path').eq('id', user.id).maybeSingle();
     if (error) throw error;
-    if (data) return data;
-  } catch { /* offline or table missing: fall back to sign-up metadata */ }
-  const u = user.user_metadata?.username;
-  return u ? { username: u, display_name: null, avatar_path: null } : null;
+    if (data) {
+      localStorage.setItem(PROFILE_CACHE(user.id), JSON.stringify(data));
+      return data;
+    }
+  } catch { /* offline or table missing */ }
+  return cachedProfile(user);
 }
 
 const accountName = () => account.profile?.username || account.user?.email?.split('@')[0] || '';
+
+// Sign-up asked for one name but the server gave another (it was taken).
+function nameNote() {
+  const asked = account.user?.user_metadata?.username;
+  const real = account.profile?.username;
+  if (!asked || !real || account.profile.loading || asked === real) return '';
+  return `“${asked}” adı artıq tutulmuşdu, sizin istifadəçi adınız “${real}” oldu. Adı dəyişmək tezliklə bu bölmədə mümkün olacaq.`;
+}
 
 function renderAccount() {
   const pill = $('#btn-account');
@@ -62,7 +88,8 @@ function renderAccount() {
   pill.textContent = account.user ? '👤 ' + accountName() : '';
   $('#account-name').textContent = account.user ? accountName() : '';
   if (accDialog.open && account.user && accMode !== 'newpass') setAccMode('me');
-  if (accDialog.open && !account.user && accMode === 'me') setAccMode('signin');
+  else if (accDialog.open && !account.user && accMode === 'me') setAccMode('signin');
+  else if (accMode === 'me') setAccMode('me');
 }
 
 // ---------- Error messages in Azerbaijani ----------
@@ -128,6 +155,7 @@ function setAccMode(mode) {
   if (mode === 'me') {
     $('#acc-username').textContent = accountName();
     $('#acc-email').textContent = account.user?.email || '';
+    $('#acc-name-note').textContent = nameNote();
   }
 }
 
@@ -218,7 +246,22 @@ $('#acc-signout').addEventListener('click', async () => {
   accDialog.close();
 });
 
+// A link from an email that failed (expired, already used): explain it and clean the address bar.
+const LINK_ERRORS = {
+  otp_expired: 'Emaildəki linkin vaxtı bitib və ya o artıq istifadə olunub. Yenidən daxil olun; parolu bərpa edirdinizsə, yeni link istəyin.',
+  access_denied: 'Emaildəki link qəbul olunmadı. Yenidən cəhd edin.',
+};
+function handleLinkError() {
+  const params = new URLSearchParams(location.hash.slice(1) + '&' + location.search.slice(1));
+  if (!params.has('error_description') && !params.has('error_code')) return false;
+  const code = params.get('error_code') || params.get('error');
+  history.replaceState(history.state, '', location.pathname);
+  const text = LINK_ERRORS[code] || `Emaildəki link işləmədi: ${params.get('error_description') || code}`;
+  openAccount('signin').then(() => accMsg(text));
+  return true;
+}
+
 // A saved session or a link from an email: start the client right away.
-if (onlineEnabled && (localStorage.getItem(AUTH_KEY) || /access_token=|type=recovery|[?&]code=|error_description=/.test(location.hash + location.search))) {
+if (onlineEnabled && !handleLinkError() && (localStorage.getItem(AUTH_KEY) || /access_token=|type=recovery|[?&]code=/.test(location.hash + location.search))) {
   initSupabase().catch(() => {});
 }

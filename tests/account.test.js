@@ -244,13 +244,64 @@ test('emaildəki parol bərpası linki: yeni parol pəncərəsi açılır və pa
   await ctx.close();
 });
 
+test('profil gec gəlir: ad dərhal metadata-dan, gec gələn profil çıxışdan sonra geri qayıtmır', async () => {
+  const supa = fakeSupabase({ users: { 'd@example.com': { id: crypto.randomUUID(), password: 'secret1', confirmed: true, username: 'dilan' } } });
+  supa.state.profileDelay = 1500;
+  const { ctx, page, errors } = await open({ supa });
+  await openAccount(page);
+  await fill(page, { email: 'd@example.com', password: 'secret1' });
+  await page.locator('#btn-account').waitFor({ state: 'visible', timeout: 1000 });
+  assert.equal(await page.locator('#acc-username').textContent(), 'dilan', 'filled before the profile arrives');
+  await page.click('#acc-signout');
+  await page.locator('#btn-account').waitFor({ state: 'hidden' });
+  await page.waitForTimeout(2000);   // the slow profile answer arrives now
+  assert.deepEqual(await page.evaluate(() => ({ user: account.user, profile: account.profile })), { user: null, profile: null });
+  assert.equal(await page.locator('#btn-account').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('istənilən ad tutulmuşdusa: real ad göstərilir və izah olunur', async () => {
+  const supa = fakeSupabase({ users: { 'e@example.com': { id: crypto.randomUUID(), password: 'secret1', confirmed: true, username: 'elvin', profileName: 'e482913' } } });
+  const { ctx, page } = await open({ supa });
+  await openAccount(page);
+  await fill(page, { email: 'e@example.com', password: 'secret1' });
+  await page.locator('#btn-account', { hasText: 'e482913' }).waitFor();
+  await assert.doesNotReject(page.locator('#acc-name-note', { hasText: '“elvin” adı artıq tutulmuşdu' }).waitFor());
+  // Offline later: the last real name is shown, not the one asked for.
+  await page.reload();
+  supa.state.offline = true;
+  await page.locator('#btn-account', { hasText: 'e482913' }).waitFor();
+  await ctx.close();
+});
+
+test('emaildəki linkin vaxtı bitib: izah göstərilir, ünvan təmizlənir', async () => {
+  const supa = fakeSupabase();
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/config.js', async route => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: (await res.text()).replace("SUPABASE_ANON_KEY = ''", "SUPABASE_ANON_KEY = 'k'") });
+  });
+  await page.route(SUPA + '/**', supa.handler);
+  await page.goto(`${srv.base}#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired`);
+  await page.waitForSelector('#account-dialog[open]');
+  await assert.doesNotReject(msg(page).filter({ hasText: 'linkin vaxtı bitib' }).waitFor());
+  assert.equal(new URL(page.url()).hash, '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('service worker bütün faylları (vendor/supabase.js daxil) keşə yazır', async () => {
   const { ctx, page, errors } = await open({ key: '', sw: 'allow' });
-  const cached = await page.evaluate(async () => {
+  const CACHE_NAME = require('fs').readFileSync(require('path').join(__dirname, '../site/sw.js'), 'utf8').match(/const CACHE = '([^']+)'/)[1];
+  const cached = await page.evaluate(async name => {
     await navigator.serviceWorker.ready;
-    const c = await caches.open('yaddas-online-v2');
+    const c = await caches.open(name);
     return (await c.keys()).map(r => new URL(r.url).pathname);
-  });
+  }, CACHE_NAME);
   for (const f of ['/account.js', '/config.js', '/vendor/supabase.js', '/index.html'])
     assert.ok(cached.includes(f), f + ' not cached: ' + cached.join(','));
   assert.deepEqual(errors, []);

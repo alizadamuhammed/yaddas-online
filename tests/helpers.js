@@ -84,6 +84,7 @@ function fakeSupabase(opts = {}) {
     if (p === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
     if (p === '/auth/v1/recover') return json(route, 200, {});
     if (p === '/rest/v1/profiles') {
+      if (state.profileDelay) await new Promise(r => setTimeout(r, state.profileDelay));
       const hit = byToken(req.headers().authorization);
       const rows = hit ? [{ username: hit[1].profileName || hit[1].username, display_name: null, avatar_path: null }] : [];
       return json(route, 200, rows);

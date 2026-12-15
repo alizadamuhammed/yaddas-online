@@ -626,3 +626,4 @@ label.menu-item { cursor: pointer; display: flex; align-items: center; }
 .acc-me { display: grid; gap: 4px; }
 #account-form .seg { width: 100%; }
 #account-form .seg button { flex: 1; }
+#acc-name-note:empty { display: none; }
