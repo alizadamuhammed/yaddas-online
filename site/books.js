@@ -49,7 +49,7 @@ async function getBookBlob(book, onStatus) {
   if (!syncCfg) throw new Error('nofile');
   onStatus?.('Kitab GitHub-dan yüklənir…');
   const blob = await downloadImage(book.file);
-  await putImageRec({ path: book.file, blob, pending: false });
+  await putImageRec({ path: book.file, blob, pending: false, sent: [repoKey(blob.repo)] });
   return blob;
 }
 
@@ -135,7 +135,7 @@ bookForm.addEventListener('submit', async e => {
   }
   const id = newId();
   const file = `books/${id}.pdf`;
-  await putImageRec({ path: file, blob: bookDraft.file, pending: true });
+  await putImageRec({ path: file, blob: bookDraft.file, pending: true, sent: [] });
   const book = { id, type: 'book', title, author, file, pages: bookDraft.pages, page: 1, size: bookDraft.file.size, created: Date.now(), updated: Date.now() };
   items.push(book);
   bookDialog.close();
@@ -340,7 +340,7 @@ $('#rd-attach-input').addEventListener('change', async e => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file || !rd) return;
-  await putImageRec({ path: rd.book.file, blob: file, pending: true });
+  await putImageRec({ path: rd.book.file, blob: file, pending: true, sent: [] });
   scheduleSync();
   openReader(rd.book);
 });

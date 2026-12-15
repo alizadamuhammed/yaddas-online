@@ -198,7 +198,7 @@ async function savePick() {
       const src = pack.images?.[p];
       if (!src) continue;
       const blob = await (await fetch(src)).blob();
-      await putImageRec({ path: p, blob, pending: true });
+      await putImageRec({ path: p, blob, pending: true, sent: [] });
       paths.push(p);
     }
     add.push({

@@ -59,7 +59,7 @@ async function runCloud() {
     // Pictures first, so another device rarely gets a record whose picture is missing; books last.
     // A Storage setup problem must not stop the notes themselves from syncing.
     let fileErr = null;
-    const files = filter => cloudUploadFiles(filter, stale).catch(err => { if (!err.setup) throw err; fileErr = err; });
+    const files = filter => cloudUploadFiles(filter, stale, uid).catch(err => { if (!err.setup) throw err; fileErr = err; });
     await files(p => !p.startsWith('books/'));
     if (stale()) return;
     await cloudPull(uid, stale);
@@ -125,13 +125,16 @@ async function cloudPush(uid, stale) {
 }
 
 // ---------- Storage ----------
-const cloudPath = path => `${scopeUid}/${path}`.split('/').map(encodeURIComponent).join('/');
+const cloudPath = (path, uid = scopeUid) => `${uid}/${path}`.split('/').map(encodeURIComponent).join('/');
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf' };
 const mimeOf = path => MIME[(path.match(/\.(\w+)$/)?.[1] || '').toLowerCase()] || 'image/jpeg';
 
-async function storageFetch(method, url, body) {
-  const token = (await sb.auth.getSession()).data.session?.access_token;
+async function storageFetch(method, url, body, uid) {
+  const session = (await sb.auth.getSession()).data.session;
+  const token = session?.access_token;
   if (!token) throw Object.assign(new Error('JWT missing'), { status: 401 });
+  // A file of one account is never sent with another account's session (switched meanwhile).
+  if (uid && session.user?.id !== uid) throw Object.assign(new Error('Hesab dəyişib'), { stale: true });
   return fetch(`${SUPABASE_URL}/storage/v1/object/${url}`, {
     method,
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`,
@@ -152,12 +155,12 @@ function filePaths() {
 
 // Upload files that are on this device but not yet in Storage. A file that keeps
 // failing (e.g. a PDF over 50 MB) is given up after 3 tries, so it never blocks the notes.
-async function cloudUploadFiles(filter, stale) {
+async function cloudUploadFiles(filter, stale, uid) {
   for (const path of filePaths().filter(p => filter(p) && !cloud.imgs[p] && (cloud.fails[p] || 0) < 3)) {
     const rec = await getImageRec(path).catch(() => null);
     if (stale()) return;
     if (!rec) continue;   // not on this device: the device that has it uploads it
-    const res = await storageFetch('POST', 'images/' + cloudPath(path), rec.blob);   // offline: throws, tried again later
+    const res = await storageFetch('POST', 'images/' + cloudPath(path, uid), rec.blob, uid);   // offline: throws, tried again later
     if (stale()) return;
     if (res.status === 401 || res.status === 403) throw Object.assign(new Error('Storage icazəsi yoxdur'), { status: res.status });
     if (res.ok) cloud.imgs[path] = 1;
@@ -176,7 +179,7 @@ async function cloudDownloadImage(path) {
   if (!cloudOn()) return null;
   const res = await storageFetch('GET', 'authenticated/images/' + cloudPath(path));
   if (!res.ok) return null;
-  const rec = { path, blob: await res.blob(), pending: !!syncCfg };   // GitHub, if on, gets a copy too
+  const rec = { path, blob: await res.blob(), pending: true, sent: [] };   // a GitHub repo whose notes point at it gets a copy too
   await putImageRec(rec);
   cloud.imgs[path] = 1;
   saveCloud();

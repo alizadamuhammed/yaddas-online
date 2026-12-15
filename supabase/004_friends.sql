@@ -47,6 +47,9 @@ begin
   if new.requester is distinct from auth.uid() then
     raise exception 'friend requests only in your own name' using errcode = '42501';
   end if;
+  -- One request of a user at a time (until the transaction ends): parallel requests would all
+  -- count the same rows and together pass the limits below.
+  perform pg_advisory_xact_lock(hashtextextended('friend_request:' || new.requester::text, 0));
   if (select count(*) from public.friendships where requester = new.requester and status = 'pending') >= 50 then
     raise exception 'too many pending friend requests' using errcode = 'P0001', hint = 'friend_limit_pending';
   end if;

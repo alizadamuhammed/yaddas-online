@@ -19,6 +19,7 @@ function socialErrorText(err) {
   if (err?.code === 'P0001' && /today/.test(msg)) return 'Bu gün çox sorğu göndərmisiniz. Sabah yenidən cəhd edin.';
   if (err?.code === 'P0001' && /pending/.test(msg)) return 'Cavab gözləyən sorğularınız çoxdur (50). Bəzilərini ləğv edin və ya cavab gözləyin.';
   if (err?.code === '23505') return 'Bu istifadəçi ilə artıq sorğu və ya dostluq var.';
+  if (err?.code === '23503') return 'Bu istifadəçi artıq yoxdur (hesabı silinib).';
   if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: yenidən daxil olun.';
   return 'Xəta: ' + (msg || 'naməlum');
 }
@@ -31,7 +32,8 @@ async function loadSocial() {
   const { data, error } = await sb.from('friendships').select('requester, addressee, status, created_at, accepted_at');
   if (error) throw error;
   if (account.user?.id !== uid) return;   // signed out or switched meanwhile
-  const ids = [...new Set(data.map(r => (r.requester === uid ? r.addressee : r.requester)))].filter(id => !social.people.has(id));
+  // All of them, every time: a friend may have changed name or picture since.
+  const ids = [...new Set(data.map(r => (r.requester === uid ? r.addressee : r.requester)))];
   if (ids.length) {
     const { data: profs, error: e2 } = await sb.from('profiles').select('id, ' + PROFILE_COLS).in('id', ids);
     if (e2) throw e2;

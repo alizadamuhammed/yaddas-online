@@ -47,14 +47,14 @@ function httpError(res) {
   return Object.assign(new Error(msg), { status: res.status });
 }
 
-async function fetchRemote() {
-  const res = await gh(`/contents/${DATA_PATH}`, { accept: 'application/vnd.github.object+json' });
+async function fetchRemote(cfg = syncCfg) {
+  const res = await gh(`/contents/${DATA_PATH}`, { cfg, accept: 'application/vnd.github.object+json' });
   if (res.status === 404) return { items: [], sha: null };
   if (!res.ok) throw httpError(res);
   const meta = await res.json();
   let b64 = meta.encoding === 'base64' ? meta.content : '';
   if (!b64) { // files over 1 MB come without content here
-    const blob = await gh(`/git/blobs/${meta.sha}`);
+    const blob = await gh(`/git/blobs/${meta.sha}`, { cfg });
     if (!blob.ok) throw httpError(blob);
     b64 = (await blob.json()).content;
   }
@@ -62,8 +62,9 @@ async function fetchRemote() {
 }
 
 // Returns the new sha, or null if someone else wrote first (sha mismatch).
-async function pushRemote(list, sha) {
+async function pushRemote(list, sha, cfg = syncCfg) {
   const res = await gh(`/contents/${DATA_PATH}`, {
+    cfg,
     method: 'PUT',
     body: {
       message: `Yeniləmə: ${list.filter(i => !i.deleted).length} qeyd`,
@@ -77,8 +78,9 @@ async function pushRemote(list, sha) {
 }
 
 // Pictures: upload those added on this device, download those added elsewhere.
-async function uploadImage(path, blob) {
+async function uploadImage(path, blob, cfg = syncCfg) {
   const res = await gh(`/contents/${path}`, {
+    cfg,
     method: 'PUT',
     body: { message: `Şəkil: ${path}`, content: bytesToB64(new Uint8Array(await blob.arrayBuffer())) },
   });
@@ -86,23 +88,42 @@ async function uploadImage(path, blob) {
   if (!res.ok && res.status !== 422) throw httpError(res);
 }
 
-async function downloadImage(path) {
-  const res = await gh(`/contents/${path}`, { accept: 'application/vnd.github.raw+json' });
+async function downloadImage(path, cfg = syncCfg) {
+  const res = await gh(`/contents/${path}`, { cfg, accept: 'application/vnd.github.raw+json' });
   if (!res.ok) throw httpError(res);
-  return res.blob();
+  const blob = await res.blob();
+  return Object.assign(blob, { repo: cfg.repo });
 }
 
-// Upload files added on this device. A file that keeps failing (e.g. a PDF too
-// big for GitHub) is given up after 3 tries, so it never blocks the notes.
-async function uploadPendingFiles(filter) {
-  for (const rec of (await pendingImages()).filter(r => filter(r.path))) {
+// Files referenced by a list of records (pictures and book PDFs).
+function filesOf(list) {
+  const out = new Set();
+  for (const it of list) {
+    if (it.deleted) continue;
+    for (const p of it.images || []) out.add(p);
+    if (it.type === 'book' && it.file) out.add(it.file);
+  }
+  return out;
+}
+
+// Upload files added on this device to ONE repo: the repo of the side being synced (cfg, taken
+// when the sync started). A file goes only to a repo whose data.json points at it (`wanted`),
+// so a picture of an account's note never lands in the signed-out repo or another account's
+// repo, whatever the order of syncs and sign-ins. Each file remembers the repos it is in
+// (`sent`); older records without it use their `pending` flag (see needsUpload in images.js).
+// A file that keeps failing (e.g. a PDF too big for GitHub) is given up after 3 tries for
+// that repo, so it never blocks the notes. `stale()` stops it when the side changed meanwhile.
+async function uploadPendingFiles(filter, cfg, wanted, stale) {
+  const repo = repoKey(cfg.repo);
+  for (const rec of await pendingImages(repo)) {
+    if (!filter(rec.path) || !wanted.has(rec.path)) continue;
+    if (stale()) return;
     try {
-      await uploadImage(rec.path, rec.blob);
-      await markImageUploaded(rec.path);
+      await uploadImage(rec.path, rec.blob, cfg);
+      await markImageUploaded(rec.path, repo);
     } catch (err) {
       if ([401, 403].includes(err.status) || err.message === 'Failed to fetch') throw err;
-      const tries = (rec.tries || 0) + 1;
-      await putImageRec({ ...rec, tries, pending: tries < 3, failed: tries >= 3 });
+      await markImageFailed(rec.path, repo);
     }
   }
 }
@@ -125,33 +146,40 @@ async function runSync() {
   if (!navigator.onLine) { setSyncStatus('offline'); return; }
   syncRunning = true;
   setSyncStatus('busy');
-  const scope = scopeUid;   // the account may change while we wait for GitHub
+  // The side (account or signed out) and its repo are fixed for the whole run: the account
+  // may change while we wait for GitHub, and nothing of one side may reach the other's repo.
+  const scope = scopeUid, cfg = syncCfg;
+  const stale = () => scopeUid !== scope || syncCfg !== cfg;
   try {
     // Pictures first, so another device never sees a record whose picture is missing;
     // books (big PDFs) last, so they never hold up the notes.
-    await uploadPendingFiles(p => !p.startsWith('books/'));
+    await uploadPendingFiles(p => !p.startsWith('books/'), cfg, filesOf(items), stale);
+    let merged;
     for (let attempt = 0; ; attempt++) {
-      const remote = await fetchRemote();
-      if (scopeUid !== scope) return;
+      if (stale()) return;
+      const remote = await fetchRemote(cfg);
+      if (stale()) return;
       const before = canon(items);
       // What goes back to GitHub is always everything the repo had plus our changes:
       // notes moved to an account (movedOut) stay in the repo exactly as they are there,
       // they are only not shown on the signed-out side any more.
-      const merged = mergeItems(items, remote.items);
+      merged = mergeItems(items, remote.items);
       items = movedOut.size ? merged.filter(i => !movedOut.has(i.id)) : merged;
       saveLocal();
       render();
       if (typeof scheduleCloud === 'function' && canon(items) !== before) scheduleCloud();
       if (canon(merged) === canon(remote.items)) break;      // nothing new to send
-      if (await pushRemote(merged, remote.sha)) break;
+      if (await pushRemote(merged, remote.sha, cfg)) break;
       if (attempt >= 3) throw new Error('Başqa cihazla toqquşma, sonra yenidən cəhd ediləcək');
     }
-    await uploadPendingFiles(p => p.startsWith('books/'));
-    if (scopeUid !== scope) return;
+    if (stale()) return;
+    // Everything the repo's data.json now points at (moved-out notes included).
+    await uploadPendingFiles(() => true, cfg, filesOf(merged), stale);
+    if (stale()) return;
     lsSet(SYNC_KEY + '.last', Date.now());
     setSyncStatus('ok');
   } catch (err) {
-    if (scopeUid === scope) setSyncStatus('error', err.message === 'Failed to fetch' ? 'İnternet bağlantısı yoxdur' : err.message);
+    if (!stale()) setSyncStatus('error', err.message === 'Failed to fetch' ? 'İnternet bağlantısı yoxdur' : err.message);
   } finally {
     syncRunning = false;
     if (syncAgain) { syncAgain = false; runSync(); }

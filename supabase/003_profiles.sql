@@ -37,15 +37,24 @@ alter table public.profiles add constraint profiles_avatar_path_format
 -- no invisible characters (zero-width space/joiner, direction marks, BOM, Hangul fillers…):
 -- with them "ali" and "al\u200Bi" look the same, so one user could pass for another.
 -- U+FE0F (emoji style selector) stays allowed. The app strips the same list (profile.js: INVISIBLE_RE).
+-- U+200C (zero-width non-joiner) is part of normal spelling in Arabic-script names (Persian,
+-- South Azerbaijani: "می\u200Cخواهم"), so it is allowed, but only between two visible characters:
+-- not at the start or end, not next to a space, not twice in a row. U+200D (joiner) stays
+-- forbidden: it only builds combined emoji (families), not worth a way to hide characters.
 alter table public.profiles drop constraint if exists profiles_display_name_clean;
 -- Rows saved before this rule: drop the invisible characters (else the constraint cannot be added).
 update public.profiles
-  set display_name = nullif(btrim(regexp_replace(display_name, '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]', '', 'g')), '')
-  where display_name ~ '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]';
+  set display_name = nullif(btrim(regexp_replace(display_name, '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200D-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]', '', 'g')), '')
+  where display_name ~ '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200D-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]';
+-- A non-joiner where it is not allowed: all non-joiners of that name go.
+update public.profiles
+  set display_name = nullif(btrim(regexp_replace(display_name, '\u200C', '', 'g')), '')
+  where display_name ~ '(^|[[:space:]]|\u200C)\u200C|\u200C([[:space:]]|$)';
 alter table public.profiles add constraint profiles_display_name_clean
   check (display_name is null or (
     display_name <> '' and display_name = btrim(display_name) and display_name !~ '[[:cntrl:]]'
-    and display_name !~ '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]'));
+    and display_name !~ '[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200D-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]'
+    and display_name !~ '(^|[[:space:]]|\u200C)\u200C|\u200C([[:space:]]|$)'));
 
 -- Is a username free? For the live check while typing (the unique index still decides).
 -- Signed-in users only: they can read profiles anyway, so this tells them nothing new.

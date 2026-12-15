@@ -81,7 +81,7 @@ async function copyFromFriend(f, it, btn) {
     for (const p of it.images || []) {
       const blob = await friendImage(f, p);
       const path = `images/${newId()}${(p.match(/\.\w+$/) || ['.jpg'])[0]}`;
-      await putImageRec({ path, blob, pending: true });
+      await putImageRec({ path, blob, pending: true, sent: [] });
       paths.push(path);
     }
     const now = Date.now();

@@ -104,7 +104,10 @@ async function saveScopeUid(uid) {
 // Writes are queued per key; a newer value for the same key replaces one not yet written.
 // A failed write is shown (banner + sync pill), never hidden behind "Sinxron ✓".
 let storeError = null;   // what the banner shows: notes first, then settings
-let kvError = null;      // the last write of the notes (IndexedDB) failed
+let kvError = null;      // a write to IndexedDB failed (the text shown)
+// Failed writes per key: a later successful write of ANOTHER key must not hide them.
+// '' holds an error from elsewhere (loading, switching); any successful write clears that one.
+const kvFailed = new Map();
 const saveQueue = new Map();
 let saving = null;
 // What each notes key last had on disk: id -> updated (to know what a closing page would lose).
@@ -120,8 +123,10 @@ function kvSave(key, value) {
       try {
         await kvPut(k, v);
         if (stamps) { savedStamps.set(k, stamps); localStorage.removeItem(k + '.recent'); }
-        if (!saveQueue.size) setStoreError(null);
-      } catch (err) { setStoreError(err); }
+        kvFailed.delete(k);
+        kvFailed.delete('');
+      } catch (err) { kvFailed.set(k, err); }
+      showKvError();
     }
     saving = null;
   })();
@@ -143,6 +148,11 @@ addEventListener('pagehide', keepRecent);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepRecent(); });
 
 function setStoreError(err) {
+  if (err) kvFailed.set('', err); else kvFailed.clear();
+  showKvError();
+}
+function showKvError() {
+  const err = [...kvFailed.values()].at(-1);
   kvError = err ? (/quota/i.test(err.name + err.message)
     ? 'Cihazın yaddaşı dolub: qeydlər bu cihazda saxlanılmadı.'
     : 'Qeydlər bu cihazda saxlanılmadı: ' + (err.message || err.name)) : null;
@@ -207,6 +217,8 @@ const scopeLoaders = [];
 // Records written while the notes were loading (start-up, account switch) belong to the
 // account now shown: they are merged in, never dropped. Returns true if there were any.
 async function loadScope(uid) {
+  // A write still queued (e.g. the signed-out notes just moved) must reach the disk first.
+  await flushSaves();
   const key = scopePrefix(uid) + 'v1';
   const disk = itemsOf(await kvGet(key));
   const stored = await readItems(key, disk);

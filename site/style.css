@@ -644,6 +644,7 @@ button.profile-card { width: 100%; background: var(--card); }
 .pc-text { display: grid; gap: 1px; min-width: 0; }
 .pc-name { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-user, .pc-stats { color: var(--muted); font-size: .85rem; }
+.pc-user { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #acc-edit summary { cursor: pointer; color: var(--accent); margin: 6px 0; }
 .acc-edit { display: grid; gap: 10px; margin-bottom: 8px; }
 .acc-avatar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -655,7 +656,7 @@ button.profile-card { width: 100%; background: var(--card); }
 .social-search { display: grid; gap: 4px; }
 .social-list { display: grid; gap: 6px; }
 .social-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.social-row .profile-card { flex: 1; }
+.social-row .profile-card { flex: 1; min-width: 0; }
 .social-row .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .social-row .acts button { font-size: .85rem; padding: 6px 10px; }
 .social-old { margin-top: 12px; }

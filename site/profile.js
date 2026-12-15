@@ -128,14 +128,17 @@ unameInput.addEventListener('input', () => {
 });
 
 // Same list as the profiles_display_name_clean check (supabase/003_profiles.sql). U+FE0F (emoji style) stays allowed.
-const INVISIBLE_RE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]/g;
+// U+200C (non-joiner, normal in Arabic-script names) stays too, but only between two visible characters.
+const INVISIBLE_RE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200D-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFEFF\uFFA0]/g;
+const cleanDisplayName = s => s.replace(INVISIBLE_RE, '').replace(/\s+/g, ' ').trim()
+  .replace(/\u200C{2,}/g, '\u200C').replace(/(^|\s)\u200C+/g, '$1').replace(/\u200C+(?=\s|$)/g, '').trim();
 
 $('#acc-save-profile').addEventListener('click', async () => {
   const p = account.profile;
   if (!sb || !account.user || !p || p.loading) { accMsg('Profil hələ yüklənməyib. Bir az sonra yenidən cəhd edin.'); return; }
   const username = unameInput.value.trim().toLowerCase();
   // Invisible characters (zero-width, direction marks…) would let a name look like someone else's.
-  const display = displayInput.value.replace(INVISIBLE_RE, '').replace(/\s+/g, ' ').trim();
+  const display = cleanDisplayName(displayInput.value);
   if (!USERNAME_RE.test(username)) { accMsg('İstifadəçi adı 3–20 simvol olmalıdır: kiçik latın hərfləri, rəqəm və _.'); return; }
   if ([...display].length > 50) { accMsg('Görünən ad ən çox 50 simvol ola bilər.'); return; }
   const patch = {};

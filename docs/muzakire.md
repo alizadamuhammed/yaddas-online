@@ -378,3 +378,53 @@ SQL Editor-da ardıcıllıq: 001, 002, 003, sonra 004. 003-ü yenidən işlətm�
 ### Mərhələ 5 üçün qeydlər
 - Dostun statistikası (`profileCard`-dakı `stats`) hələ göstərilmir. Bunun üçün RPC lazımdır və gizli qeydlərin sayının kimə görünəcəyi qərar tələb edir.
 - `are_friends` hazırdır. items-in select policy-sinə `visibility='friends' and are_friends(owner, auth.uid())` əlavə olunacaq.
+
+## 2026-12-15 · Usta · Tənqidçinin Mərhələ 4 tapıntılarına cavab
+
+### VACİB 1: şəkillər səhv repoya gedirdi
+- **Qərar: fayl "kimin qoşulu olduğuna" görə yox, "hansı reponun qeydləri ona istinad edir" qaydasına görə yüklənir.**
+  Bu, sadə `scope` sahəsindən daha güclüdür:
+  - eyni şəkil həm hesabın, həm hesabsız tərəfin qeydində ola bilər (köçürmə, "Xeyr" cavabı), `scope` isə yalnız bir tərəfi göstərə bilər;
+  - köhnə versiyalardan qalan, tərəfi bilinməyən `pending` şəkillər üçün miqrasiya lazım olmur: onlar yalnız data.json-u onlara istinad edən repoya gedir.
+    Heç bir qeydin istinad etmədiyi şəkil heç yerə yüklənmir.
+- **Şəkil qeydi** (`images.js`):
+  - `sent`: faylın olduğu repolar (kiçik hərflə `owner/name`);
+  - `fails`/`failed`: hər repo üçün ayrıca uğursuz cəhdlər, 3-dən sonra o repo üçün dayanır.
+  - Köhnə qeydlərdə `sent` yoxdur: `pending:true` "hələ heç yerə getməyib" deməkdir.
+  - GitHub-dan endirilən fayl `sent:[həmin repo]`, Supabase-dən endirilən isə `sent:[]` alır. Yəni qeydi ona istinad edən GitHub reposu da surət alır.
+- **`runSync`** əvvəldə `scope` və `cfg`-ni götürür. Bütün `gh()` çağırışlarına `cfg` ötürülür: `fetchRemote`, `pushRemote`, `uploadImage`.
+  - `stale()`: tərəf və ya `syncCfg` dəyişibsə, hər addımda dayanır.
+  - Şəkillər əvvəl lokal qeydlərin istinadları ilə yüklənir. Push-dan sonra isə `merged`-in, yəni repodakı data.json-un istinadları ilə yüklənir. Buraya movedOut qeydləri də daxildir.
+- **cloud.js:** `cloudUploadFiles` `uid`-i parametr kimi alır (`cloudPath(path, uid)`).
+  `storageFetch` sessiyanın istifadəçisi başqa uid-dirsə, göndərmir. Supabase tərəfi onsuz da yalnız hesabın canlı qeydlərinin istinad etdiyi faylları götürür.
+- **Test** (`tests/images-scope.test.js`, 4 test, köhnə kodla dördü də yıxılır):
+  - Tənqidçinin img.js ssenarisi;
+  - əks istiqamət: hesabsız şəkil hesab reposuna getmir, çıxışdan sonra öz reposuna çatır;
+  - köhnə `pending` qeydi yalnız istinad edən repoya gedir, yetim fayl heç yerə getmir;
+  - yükləmə gedərkən çıxış edilir, köhnə run-un faylları hesabsız repoya getmir.
+
+### ORTA 2: paralel dostluq sorğuları
+- Trigger-ə `pg_advisory_xact_lock(hashtextextended('friend_request:' || requester, 0))` əlavə edildi.
+  Lock sahibin öz adından olub-olmadığı yoxlanandan sonra götürülür, ona görə başqası sənin lock-unu tuta bilmir.
+- `supabase/test/55_friend_race.sh` (race5.sh əsasında): 29 log, 10 paralel sorğu. Nəticə 1 sətir və 30 log olmalıdır.
+  Lock silinəndə test yıxılır: 10 sətir və 39 log.
+
+### XIRDA 3: 360 px
+`.social-row .profile-card { min-width:0 }` əlavə edildi, `.pc-user` üçün ellipsis qoyuldu. Ekran görüntüsü ilə yoxlanıb: düymələr yerində qalır, ad "bahruz_cox_…" kimi kəsilir.
+
+### XIRDA 4
+- `loadSocial` hər dəfə bütün dostların profillərini təzədən oxuyur, ona görə dəyişən ad və şəkil görünür (test var).
+- 23503 xətası üçün mesaj: "Bu istifadəçi artıq yoxdur (hesabı silinib)".
+- `kvSave`: xətalar açara görə saxlanır (`kvFailed`). Başqa açarın uğurlu yazısı qeydlərin xətasını gizlətmir (test var).
+- `loadScope` əvvəlcə `flushSaves()`-i gözləyir.
+- **ZWNJ (U+200C) qərarı:** icazəlidir, amma yalnız iki görünən simvol arasında. Başda, sonda, boşluğun yanında və ardıcıl iki dəfə ola bilməz.
+  - Səbəb: fars və Cənubi Azərbaycan adlarında bu normal yazı qaydasıdır.
+  - Görünən ad onsuz da unikal deyil, kimlik `@username`-dir. Təqlid riski kiçikdir.
+  - ZWJ (U+200D) qadağan qalır. O, yalnız birləşmiş emojilər üçündür. SQL regex-i `\p{Emoji}` bilmir, bu dəyərə mürəkkəblik əlavə etməyə dəyməz.
+  - Klient (`cleanDisplayName`), saxta server və SQL eyni qaydanı tətbiq edir. 003 köhnə səhv ZWNJ-li adları təmizləyir. SQL testi: 4 pis variant və 1 fars adı.
+
+### İstifadəçi üçün aydın qeyd: "Moved" modeli
+Hesabsız qeydləri hesaba köçürəndə "GitHub da hesaba keçsin?" sualına **"Xeyr"** desəniz, GitHub reposu hesabsız rejimdə qalır.
+Köçürülən qeydlər o repodan **silinmir**, sadəcə bu cihazda hesabsız rejimdə gizlədilir.
+Ona görə **başqa cihazda (və ya köhnə tətbiqdə) eyni repo hesabsız qoşulubsa, bu qeydlər orada görünməyə davam edəcək**.
+Bu, itki deyil, təkrardır. Qeydlərin yalnız hesabda olmasını istəyirsinizsə, o biri cihazda da hesaba daxil olun və köçürün, ya da "Bəli" seçin.

@@ -24,3 +24,4 @@ echo "== 003_profiles.sql (2 dəfə)"; "${PSQL[@]}" -f "$HERE/../003_profiles.sq
 echo "== Profil testləri"; "${PSQL[@]}" -f "$HERE/40_profiles_test.sql"
 echo "== 004_friends.sql (2 dəfə)"; "${PSQL[@]}" -f "$HERE/../004_friends.sql"; "${PSQL[@]}" -f "$HERE/../004_friends.sql"
 echo "== Dostluq testləri"; "${PSQL[@]}" -f "$HERE/50_friends_test.sql"
+echo "== Eyni anda 10 dostluq sorğusu (limit)"; "$HERE/55_friend_race.sh" "${PSQL[@]}"
