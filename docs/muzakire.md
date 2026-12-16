@@ -526,3 +526,30 @@ Bu, itki deyil, təkrardır. Qeydlərin yalnız hesabda olmasını istəyirsiniz
 
 ### Testlər
 `tests/pack.test.js`, `tests/review.test.js`, `tests/srs.test.js` (390x844): import, maskalama halları, prompt redaktoru və təkrarı, intervallar, miqrasiya, orijinalın "bilmirəm"i, limit, sayğaclar, ana səhifə.
+
+## 2026-12-16 · Usta (UI) · Dizayner-analitikin mobil UX bəndləri
+
+Hər dəyişiklik Playwright ilə 360x740 və 390x844, açıq və tünd temada yoxlanıb. Test: `tests/mobile-ux.test.js` (360x740). SW v14, v15.
+
+### Edildi
+- **iOS zoom:** bütün `input/textarea/select` 16px (dialoqlarda da). Label-lər kiçik qala bilər.
+- **Başlıq:** `h1` ellipsis, `.top-actions` sıxılmır. Telefonda (≤420px) hesab düyməsində yalnız 👤 görünür, ad menyudadır. ☰ uzun adda da ekrandadır.
+- **Menyu:** bəndlər sətrə bükülür, üfüqi sürüşmə yoxdur. "Kart paketini aç (seçərək əlavə et)" → "Kart paketi aç".
+- **"Sinxron deyil" → "Bu cihazda"** (title: "Qeydlər yalnız bu cihazdadır…"). "Yalnız bu cihazda" 360px-də "Materiallar" başlığı ilə sığmır.
+- **Təkrar:** cavab açılanda üç düymə alt naviqasiyanın üstündə yapışqan qalır. Cavab mətni (`.card-a`) görünən hissəyə sürüşdürülür. Yeni kart yuxarıdan başlayır. "Bitir" artıq təsdiq soruşur.
+  Alt naviqasiya gizlədilmədi: təkrar zamanı başqa bölməyə keçmək mümkün qalsın.
+- **Paket:** 4 düymə 360px-ə sığır. ⚠ kartın yuxarısındadır (sarı fon). Uzun kart aşağıda solğunlaşır ("davamı var"), sona çatanda solğunluq yox olur.
+  "Qalmasın"dan sonra klaviatura açılmır. Paneldə 4 hazır səbəb var (bir toxunuşla yazılır və növbəti karta keçir), həmçinin "↶ Geri al" və "Səbəbsiz".
+  Statistikada baş " · " silindi, "seçilməyib" yalnız altda qaldı. Alətlərin sırası: Yalnız seçilməyənlər → Hamısı qalsın → Rədd edilənləri göndər (yalnız rədd olan varsa) → Sıfırla (qırmızı).
+  `alert` əvəzinə toast ("Faktlara bax →"). Paketin sonunda kartın içində də "Əlavə et (N)" var.
+- **İlk açılış:** qeyd yoxdursa, "0 ✅" əvəzinə xoş gəldin kartı göstərilir: qısa izah, "+ İlk faktı yaz", "📦 Kart paketi aç", (online açıqdırsa) "Hesaba gir", "Qeydlər hələlik yalnız bu cihazda saxlanılır". Kart yoxdursa 🗂 və "kart yoxdur".
+- **P2:** `--muted` #5b6270 (5.6:1), sahə haşiyəsi `--field-line` (açıq 3.2:1, tünd 3.2:1), ulduz #a87400. Toxunma hədəfləri ≥40px (teq 32px). Ayarlar açılanda fokus başlıqdadır.
+  Mətnlər: "Suallarım" → "Suallar"; təkrarda "Kart sayı / Hər karta vaxt / Başla: N kart"; fakt redaktorunda "Mətn"; "Oynanıb"; "Son dəyişdirilən"; "Yedəyi endir (JSON)"; filtr izahı; teq seçicidə tək ipucu.
+- **"sən" müraciəti:** öz fayllarımda (app, books, cloud, drafts, home, main, ocr, pack, review, store, sync, index.html-in uyğun hissələri).
+
+### Sonraya (başqa Ustanın faylları və ya ayrıca iş)
+- `social.js`: "Köhnə üsul (GitHub token): dostların qeydləri" → "GitHub ilə dostlar (köhnə üsul)". Menyu artıq daşmır, amma mətn uzundur.
+- "sən" müraciəti `account.js`, `social.js`, `friends.js`, `feed.js`, `profile.js`-də və index.html-də onların dialoqlarında (hesab, dostlar, lent, köhnə dostlar). Dialoqun içində qarışıq olmasın deyə toxunulmadı. "Email" → "E-poçt", "İmtina", "Dostluğu bitir" də orada.
+- Analizin 6-cı (Lent spoileri: cavab sualdan əvvəl) və 7-ci (Dostlar, Lent, köhnə üsul: adlar və keçidlər) bəndləri, Lent filtrləri, tarix formatı, Lentin "Bu gün"də nişanı.
+- Hesab mümkün olmayanda menyudakı "Hesab" bəndi (account.js).
+- P3: redaktoru qısaltmaq (`<details>`), Xəmsə redaktoru, sheet-lərdə yuxarıda ✕.
