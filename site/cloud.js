@@ -13,8 +13,10 @@ const OFFERED_KEY = 'yaddas-online.guest-offered';   // newest `updated` of the 
 //   ts    server_updated of the newest row pulled
 //   sent  id -> the `updated` the server has (what is not equal is still to send)
 //   imgs  path -> 1 for files known to be in Storage; fails: path -> failed uploads
+//   bad   id -> { updated, hint, at }: records the server refused (006: wrong type, too big, quota).
+//         They wait until edited (or, for a full quota, a while) and never hold the others back.
 const cloudKey = uid => scopePrefix(uid) + 'cloud';
-const freshCloud = () => ({ ts: null, last: 0, sent: {}, imgs: {}, fails: {} });
+const freshCloud = () => ({ ts: null, last: 0, sent: {}, imgs: {}, fails: {}, bad: {} });
 let cloud = freshCloud();
 // Kept in IndexedDB next to the notes (`sent` alone is ~50 bytes a note).
 scopeLoaders.push(async uid => {
@@ -44,14 +46,43 @@ function cloudErrorText(err) {
   if (!navigator.onLine || /failed to fetch|networkerror|load failed/i.test(msg)) return 'İnternet bağlantısı yoxdur';
   if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: hesabdan çıxıb yenidən daxil ol';
   if (err?.code === '42P01' || err?.code === 'PGRST205') return 'Bazada cədvəl yoxdur (supabase/001_schema.sql işlədilməyib)';
+  if (BAD_TEXT[err?.hint]) return BAD_TEXT[err.hint];
   return msg || 'Naməlum xəta';
 }
 
+// ---------- Records the server refuses (006_hardening.sql) ----------
+const BAD_TEXT = {
+  item_invalid: 'qeydin sahələrindən biri düzgün deyil',
+  item_too_large: 'qeyd çox böyükdür (mətni qısalt və ya iki qeydə böl)',
+  user_limit_items: 'hesabda qeyd limiti dolub',
+  user_limit_bytes: 'hesabda qeydlər üçün yer dolub',
+};
+const QUOTA_RETRY = 10 * 60e3;   // a full quota may free up: try again after a while
+// A refusal of the record itself (not of the connection or the session).
+const isRecordError = err => !!BAD_TEXT[err?.hint] || err?.code === '22023' || err?.code === '54000';
+const badHint = err => (BAD_TEXT[err?.hint] ? err.hint : err?.code === '54000' ? 'item_too_large' : 'item_invalid');
+const isBadNow = it => {
+  const b = cloud.bad?.[it.id];
+  if (!b || b.updated !== (it.updated || 0)) return false;   // edited since: try again
+  return !/^user_limit/.test(b.hint) || Date.now() - (b.at || 0) < QUOTA_RETRY;
+};
+function badSummary() {
+  const list = items.filter(i => !i.deleted && isBadNow(i));
+  if (!list.length) return '';
+  const first = list[0];
+  const title = String(first.text || first.answer || first.theme || first.title || '').replace(/\s+/g, ' ').slice(0, 40);
+  return `${list.length} qeyd hesaba göndərilmədi: ${BAD_TEXT[cloud.bad[first.id].hint]}`
+    + (title ? ` («${title}${title.length === 40 ? '…' : ''}»)` : '');
+}
+let fileWarn = '';   // files Storage refused this run (403: full quota or no permission)
+
+let lastWarn = '';
 async function runCloud() {
   if (!cloudOn()) return;
   if (cloudRunning) { cloudAgain = true; return; }
   if (!navigator.onLine) { setCloudStatus('offline'); return; }
   cloudRunning = true;
+  fileWarn = '';
   setCloudStatus('busy');
   const uid = scopeUid;
   const stale = () => scopeUid !== uid || account.user?.id !== uid;   // signed out or switched meanwhile
@@ -71,7 +102,11 @@ async function runCloud() {
     if (fileErr) throw fileErr;
     cloud.last = Date.now();
     saveCloud();
-    setCloudStatus('ok');
+    // The rest is synced; say plainly what was left behind and why.
+    const warn = [badSummary(), fileWarn].filter(Boolean).join(' · ');
+    setCloudStatus(warn ? 'error' : 'ok', warn);
+    if (warn && warn !== lastWarn && typeof toast === 'function') toast(warn, [], 8000);
+    lastWarn = warn;
   } catch (err) {
     if (!stale()) setCloudStatus('error', cloudErrorText(err));
   } finally {
@@ -112,17 +147,27 @@ async function cloudPull(uid, stale) {
 }
 
 async function cloudPush(uid, stale) {
-  const todo = pendingItems();
+  cloud.bad ||= {};
+  const todo = pendingItems().filter(it => !isBadNow(it));
+  const rowOf = data => ({ owner: uid, id: data.id, type: data.type, data, updated: data.updated || 0, deleted: !!data.deleted,
+    visibility: data.deleted ? 'private' : visOf(data) });
+  const send = list => sb.from('items').upsert(list.map(b => rowOf(b.data)), { onConflict: 'owner,id' });
+  const done = list => { for (const b of list) { cloud.sent[b.data.id] = b.updated; delete cloud.bad[b.data.id]; } saveCloud(); };
   for (let i = 0; i < todo.length; i += CLOUD_BATCH) {
-    const batch = todo.slice(i, i + CLOUD_BATCH).map(it => ({ it, updated: it.updated || 0, data: JSON.parse(JSON.stringify(it)) }));
     // visibility goes along (the server derives it from data.visibility anyway: 005_sharing.sql).
-    const rows = batch.map(b => ({ owner: uid, id: b.data.id, type: b.data.type, data: b.data, updated: b.updated, deleted: !!b.data.deleted,
-      visibility: b.data.deleted ? 'private' : visOf(b.data) }));
-    const { error } = await sb.from('items').upsert(rows, { onConflict: 'owner,id' });
-    if (error) throw error;
+    const batch = todo.slice(i, i + CLOUD_BATCH).map(it => ({ it, updated: it.updated || 0, data: JSON.parse(JSON.stringify(it)) }));
+    const { error } = await send(batch);
     if (stale()) return;
-    for (const b of batch) cloud.sent[b.data.id] = b.updated;
-    saveCloud();
+    if (!error) { done(batch); continue; }
+    if (!isRecordError(error)) throw error;
+    // One record spoiled the batch: send them one by one, set the refused ones aside.
+    for (const b of batch) {
+      const { error: e } = await send([b]);
+      if (stale()) return;
+      if (!e) done([b]);
+      else if (isRecordError(e)) { cloud.bad[b.data.id] = { updated: b.updated, hint: badHint(e), at: Date.now() }; saveCloud(); }
+      else throw e;
+    }
   }
 }
 
@@ -164,7 +209,14 @@ async function cloudUploadFiles(filter, stale, uid) {
     if (!rec) continue;   // not on this device: the device that has it uploads it
     const res = await storageFetch('POST', 'images/' + cloudPath(path, uid), rec.blob, uid);   // offline: throws, tried again later
     if (stale()) return;
-    if (res.status === 401 || res.status === 403) throw Object.assign(new Error('Storage icazəsi yoxdur'), { status: res.status });
+    if (res.status === 401) throw Object.assign(new Error('Storage icazəsi yoxdur'), { status: res.status });
+    if (res.status === 403) {
+      // Full file quota (006) or no permission for this file: the notes and other files go on.
+      cloud.fails[path] = (cloud.fails[path] || 0) + 1;
+      fileWarn = 'bəzi şəkillər/fayllar hesaba göndərilmədi (fayl yeri dolub və ya icazə yoxdur)';
+      saveCloud();
+      continue;
+    }
     if (res.ok) cloud.imgs[path] = 1;
     else {
       // A missing bucket is a setup problem, not this file's fault: do not count it as a try.

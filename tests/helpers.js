@@ -255,6 +255,19 @@ function fakeSupabase(opts = {}) {
         for (const r of [].concat(body)) {
           if ((r.owner ?? uid) !== uid) return err(route, 403, '42501', 'new row violates row-level security policy for table "items"');
         }
+        // 006_hardening.sql (a part): types, sizes, the record quota. One bad row fails the whole request.
+        for (const r of [].concat(body)) {
+          const d = r.data || {};
+          const bad = (code, hint, message) => json(route, 400, { code, hint, message, details: null });
+          if (['fact', 'quote', 'question'].includes(d.type)) {
+            if (d.tags != null && !Array.isArray(d.tags)) return bad('22023', 'item_invalid', 'invalid record: tags must be an array');
+            for (const k of ['text', 'answer', 'source', 'note', 'comment']) if (d[k] != null && typeof d[k] !== 'string') return bad('22023', 'item_invalid', `invalid record: ${k} must be a string`);
+            if (typeof d.text === 'string' && d.text.length > (state.maxText ?? 50000)) return bad('54000', 'item_too_large', 'invalid record: text is too long');
+          }
+          if (state.maxItems != null && !state.rows.has(uid + '|' + r.id)
+            && [...state.rows.values()].filter(x => x.owner === uid && !x.deleted).length >= state.maxItems)
+            return bad('54000', 'user_limit_items', 'too many records');
+        }
         for (const r of [].concat(body)) {
           const key = uid + '|' + r.id;
           const old = state.rows.get(key);
@@ -288,6 +301,7 @@ function fakeSupabase(opts = {}) {
       const allowed = shared || (bucket === 'images' ? folder === uid : bucket === 'avatars' ? name === `avatars/${uid}/avatar.jpg` : false);
       if (!allowed) return err(route, 403, 'Unauthorized', 'new row violates row-level security policy');
       if (state.noBucket || (bucket === 'avatars' && state.noAvatarBucket)) return json(route, 400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' });
+      if (req.method() === 'POST' && state.denyUploads) return json(route, 403, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' });
       if (req.method() === 'POST') {
         if (bucket === 'avatars' && req.headers()['content-type'] !== 'image/jpeg') return json(route, 400, { statusCode: '415', error: 'invalid_mime_type', message: 'mime type not supported' });
         state.files.set(name, { body: req.postDataBuffer(), type: req.headers()['content-type'] });
