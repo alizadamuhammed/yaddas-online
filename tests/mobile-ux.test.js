@@ -82,6 +82,7 @@ test('təkrar: cavab açılanda üç düymə görünən hissədə, alt naviqasiy
 test('paket 360px: düymələr sığır, ⚠ yuxarıdadır, "Qalmasın" klaviaturanı açmır, səbəb chip-i yazılır, "Geri al"', async () => {
   const { page, dialogs } = await phone();
   await page.evaluate(pk => openPack(pk), PACK);
+  await page.waitForFunction(() => document.querySelector('.pick-card.more'), null, { timeout: 2000 }).catch(() => {});
   const r = await page.evaluate(() => {
     const nav = document.querySelector('.pick-nav'), card = document.querySelector('.pick-card'), chk = document.querySelector('.pick-check');
     return { nav: [nav.scrollWidth, nav.clientWidth], next: document.querySelectorAll('.pick-nav .nav')[1].getBoundingClientRect().right,

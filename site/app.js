@@ -319,7 +319,7 @@ function render() {
   const isHome = state.type === 'home';
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.type === state.type));
   $('#page-title').textContent = PAGE_TITLE[state.type];
-  document.title = isHome ? 'Yaddaş dəftəri (online)' : `${PAGE_TITLE[state.type]} · Yaddaş+`;
+  document.title = isHome ? 'Yaddaş dəftəri' : `${PAGE_TITLE[state.type]} · Yaddaş`;
   $('#count-review').textContent = all.filter(i => isCard(i) && isDueCard(i)).length || '';   // due today (spaced repetition)
   $('#count-books').textContent = all.filter(i => i.type === 'book').length || '';
   const openDrafts = all.filter(i => i.type === 'draft' && !draftDone(i)).length;
