@@ -34,6 +34,28 @@ function renderPickStats() {
   $('#pick-only-open').classList.toggle('on', pickOnlyOpen);
   $('#pick-send-drop').textContent = `📤 Rədd edilənləri göndər (${s.drop})`;
   $('#pick-send-drop').hidden = !s.drop;
+  const upd = packUpdates();
+  $('#pick-refresh').hidden = !upd.length;
+  $('#pick-refresh').textContent = `↻ Mövcud kartları yenilə (${upd.length})`;
+}
+
+// Cards of this pack added earlier (by an older version, or by the original app) may lack the pack's
+// warning in their note, where they came from, and the review question. What adding them now would give,
+// for the cards already in the notes; nothing else of them changes.
+function packUpdates() {
+  const out = [];
+  for (const c of pack.items) {
+    const it = inNotes(c.id) && byId(c.id);
+    if (!it) continue;
+    const fresh = packRecord(c, pack, [], 0);
+    const patch = {};
+    const check = String(c.check || '').trim();
+    if (check && !String(it.note || '').includes(check)) patch.note = [String(it.note || '').trim(), '⚠ ' + check].filter(Boolean).join('\n');
+    if (!it.fromPack) patch.fromPack = fresh.fromPack;
+    if (fresh.prompt && !it.prompt) patch.prompt = fresh.prompt;
+    if (Object.keys(patch).length) out.push([it, patch]);
+  }
+  return out;
 }
 
 // One card at a time, like the review mode: swipe right = keep, left = drop.
@@ -255,6 +277,14 @@ $('#file-pack').addEventListener('change', async e => {
   catch { alert('Bu fayl kart paketi deyil.'); }
 });
 $('#pick-close').addEventListener('click', () => pickDialog.close());
+$('#pick-refresh').addEventListener('click', () => {
+  const upd = packUpdates();
+  if (!upd.length || !confirm(`${upd.length} mövcud karta paketin xəbərdarlığı (Qeyd), mənbə sualı və təkrar sualı əlavə olunsun? Mətn, cavab və təkrar tarixçəsi dəyişmir.`)) return;
+  for (const [it, patch] of upd) touch(it, patch);
+  changed();
+  renderPick();
+  toast(`${upd.length} kart yeniləndi.`);
+});
 $('#pick-save').addEventListener('click', () => savePick().catch(err => { alert('Əlavə olunmadı: ' + err.message); renderPickStats(); }));
 $('#pick-all-keep').addEventListener('click', () => {
   for (const c of pack.items) if (!inNotes(c.id) && pickMarks[c.id] !== 'drop') pickMarks[c.id] = 'keep';

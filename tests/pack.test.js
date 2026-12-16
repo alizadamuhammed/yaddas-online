@@ -52,3 +52,28 @@ test('paket: check qeydə keçir, qrup və orijinal sual saxlanır', async () =>
   assert.match(await page.locator('#view-body .from-pack').innerText(), /qayadan asılı[\s\S]*Cavab: Kliffhenqer[\s\S]*Şərh: Hardi/);
   assert.deepEqual(D.errors, []);
 });
+
+test('paket yenidən açılanda: əvvəl əlavə olunmuş kartlara xəbərdarlıq və mənbə əlavə olunur', async () => {
+  const D = await mkDevice(browser, srv, fakeSupabase({}));
+  const page = D.page;
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Added earlier, the old way: no warning, no origin; graded since.
+  await page.evaluate(() => {
+    const now = Date.now();
+    items.push({ id: 'tp-1', type: 'fact', text: 'Köhnə', answer: 'Kliffhenqer', note: 'Mənim qeydim', created: now, updated: now,
+      srs: { due: now + 86400000, ivl: 1, ease: 2.5, reps: 1, since: now, t: now } });
+    changed();
+  });
+  await page.evaluate(pk => openPack(pk), PACK);
+  assert.equal(await page.isVisible('#pick-refresh'), true);
+  assert.match(await page.locator('#pick-refresh').innerText(), /\(1\)/);
+  await page.click('#pick-refresh');
+  await page.waitForFunction(() => !!byId('tp-1').fromPack);
+  const it = await page.evaluate(() => byId('tp-1'));
+  assert.equal(it.note, 'Mənim qeydim\n⚠ Bağlantı sübut olunmayıb');
+  assert.equal(it.fromPack.groupTitle, 'Sual 1 — Kliffhenqer');
+  assert.equal(it.text, 'Köhnə');
+  assert.equal(it.srs.reps, 1);
+  assert.equal(await page.isVisible('#pick-refresh'), false);
+  assert.deepEqual(D.errors, []);
+});
