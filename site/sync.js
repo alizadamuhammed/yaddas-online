@@ -195,7 +195,7 @@ function scheduleSync(delay = 1500) {
 // The header pill shows GitHub and the online account together; cloud.js fills cloudState.
 let ghState = { kind: 'off', detail: '' };
 let cloudState = null;   // { kind, detail, last } while signed in
-const SYNC_TEXT = { off: 'Sinxron deyil', busy: 'Sinxronlaşır…', offline: 'Offline', error: 'Sinxron xətası' };
+const SYNC_TEXT = { off: 'Bu cihazda', busy: 'Sinxronlaşır…', offline: 'Offline', error: 'Sinxron xətası' };
 const SYNC_ORDER = ['error', 'busy', 'offline', 'ok', 'off'];
 
 function renderSyncPill() {
@@ -210,7 +210,7 @@ function renderSyncPill() {
   btn.textContent = kind === 'ok' ? `Sinxron ✓ ${last ? hhmm(last) : ''}`.trim() : SYNC_TEXT[kind];
   btn.dataset.state = kind;
   const line = p => `${p.name}: ${p.kind === 'ok' ? '✓ ' + (p.last ? hhmm(p.last) : '') : (p.detail || SYNC_TEXT[p.kind])}`;
-  btn.title = parts.length ? parts.map(line).join('\n') + (kind === 'error' ? '\nYenidən cəhd üçün basın' : '') : 'Sinxronizasiyanı qur';
+  btn.title = parts.length ? parts.map(line).join('\n') + (kind === 'error' ? '\nYenidən cəhd üçün basın' : '') : 'Qeydlər yalnız bu cihazdadır. Sinxronizasiyanı qurmaq üçün toxun.';
 }
 
 function setSyncStatus(kind, detail = '') {

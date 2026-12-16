@@ -265,6 +265,8 @@ function saveSession() {
 
 function finishEarly() {
   if (!rv) return;
+  // A stray tap on the small "Bitir" must not end a review that has just begun.
+  if (rv.i < rv.queue.length && !confirm(rv.results.length ? 'Təkrar dayandırılsın? Cavablananlar arxivə yazılacaq.' : 'Təkrar dayandırılsın?')) return;
   saveSession();
   rv.i = rv.queue.length; // go to the summary
   changed();
@@ -296,13 +298,28 @@ function renderReview() {
     const key = `${rv.started}|${rv.i}|${rv.revealed}|${rv.timedOut}|${rv.queue.length}|${rv.i < rv.queue.length}`;
     if (box.dataset.key === key && box.firstChild) return;
     box.dataset.key = key;
-    if (rv.i < rv.queue.length) box.replaceChildren(...reviewCardView().filter(Boolean));
-    else box.replaceChildren(...reviewSummaryView().filter(Boolean));
+    if (rv.i < rv.queue.length) { box.replaceChildren(...reviewCardView().filter(Boolean)); keepCardInView(); }
+    else { box.replaceChildren(...reviewSummaryView().filter(Boolean)); keepCardInView(); }
     return;
   }
   stopTimer();
   delete box.dataset.key;
   box.replaceChildren(...reviewHomeView().filter(Boolean));
+}
+
+// A new card starts at its top; an opened answer is scrolled into view above the (sticky) grade buttons.
+function keepCardInView() {
+  requestAnimationFrame(() => {
+    const card = $('#review .card');
+    if (!card || $('#review').hidden) return;
+    const top = (document.querySelector('.top')?.getBoundingClientRect().bottom || 0) + 8;
+    const a = rv?.revealed ? $('#review .card-a') : null;
+    const btns = $('#review .answer-btns');
+    if (!a) { if (card.getBoundingClientRect().top < top) window.scrollBy({ top: card.getBoundingClientRect().top - top }); return; }
+    const limit = btns ? btns.getBoundingClientRect().top - 8 : innerHeight - 80;
+    const r = a.getBoundingClientRect();
+    if (r.bottom > limit) window.scrollBy({ top: Math.min(r.bottom - limit, r.top - top), behavior: 'smooth' });
+  });
 }
 
 // A row of choices; one is active.

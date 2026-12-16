@@ -18,7 +18,7 @@
       <h1 id="page-title">Bu gün</h1>
       <div class="top-actions">
         <button id="btn-account" class="acc-pill" hidden title="Hesab"></button>
-        <button id="btn-sync" class="sync" data-state="off" title="İndi sinxronlaşdır">Sinxron deyil</button>
+        <button id="btn-sync" class="sync" data-state="off" title="Sinxronizasiyanı qur">Bu cihazda</button>
         <button id="btn-menu" class="icon-btn menu-btn" title="Daha çox" aria-label="Menyu">☰<span class="dot" id="menu-dot" hidden></span></button>
       </div>
     </div>
@@ -123,7 +123,7 @@
         <button class="menu-item" data-go="draft"><span class="mi">📝</span><span>Qaralama</span><span class="badge soft" id="count-draft"></span></button>
         <button class="menu-item" data-go="books"><span class="mi">📚</span><span>Kitablar</span><span class="count" id="count-books"></span></button>
         <button class="menu-item" data-go="tags"><span class="mi">#</span><span>Teqləri idarə et</span></button>
-        <label class="menu-item filebtn" id="pack-label"><span class="mi">📦</span><span>Kart paketini aç (seçərək əlavə et)</span>
+        <label class="menu-item filebtn" id="pack-label"><span class="mi">📦</span><span>Kart paketi aç</span>
           <input type="file" id="file-pack" accept="application/json,.json" hidden></label>
         <button class="menu-item" id="btn-feed" hidden><span class="mi">🌐</span><span>Lent</span><span class="badge soft" id="count-feed"></span></button>
         <button class="menu-item" id="btn-social" hidden><span class="mi">👥</span><span>Dostlar</span><span class="badge soft" id="count-social"></span></button>
@@ -422,18 +422,21 @@
       <button type="button" id="pick-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
     </div>
     <div class="pick-tools">
-      <button type="button" class="chip" id="pick-send-drop">📤 Qalmasınları göndər</button>
-      <button type="button" class="chip" id="pick-all-keep">✓ Hamısı qalsın</button>
-      <button type="button" class="chip" id="pick-all-clear">Sıfırla</button>
       <button type="button" class="chip" id="pick-only-open">Yalnız seçilməyənlər</button>
+      <button type="button" class="chip" id="pick-all-keep">✓ Hamısı qalsın</button>
+      <button type="button" class="chip" id="pick-send-drop" hidden>📤 Rədd edilənləri göndər</button>
+      <button type="button" class="chip danger" id="pick-all-clear">Sıfırla</button>
     </div>
     <div class="view-main" id="pick-list"></div>
     <div class="pick-why-sheet" id="pick-why-sheet" hidden>
       <b>Niyə qalmasın?</b>
       <span id="pick-why-title" class="muted"></span>
-      <textarea id="pick-why-text" rows="3" placeholder="Səbəbi yaz (istəyə görə)"></textarea>
+      <div class="why-chips" id="pick-why-chips"></div>
+      <textarea id="pick-why-text" rows="2" placeholder="Və ya öz sözlərinlə (istəyə görə)"></textarea>
       <div class="row-btns">
-        <button type="button" id="pick-why-skip">Səbəbsiz keç</button>
+        <button type="button" id="pick-why-undo">↶ Geri al</button>
+        <span class="spacer"></span>
+        <button type="button" id="pick-why-skip">Səbəbsiz</button>
         <button type="button" class="primary" id="pick-why-save">Yadda saxla</button>
       </div>
     </div>

@@ -27,17 +27,17 @@ function packStats() {
 
 function renderPickStats() {
   const s = packStats();
-  $('#pick-stat').textContent = ` · ${s.total} kart · ✓ ${s.keep} · ✕ ${s.drop} · seçilməyib ${s.open}` + (s.added ? ` · artıq əlavə olunub ${s.added}` : '');
+  $('#pick-stat').textContent = `${s.total} kart · ✓ ${s.keep} · ✕ ${s.drop}` + (s.added ? ` · əlavə olunub: ${s.added}` : '');
   $('#pick-save').textContent = s.keep ? `Əlavə et (${s.keep})` : 'Əlavə et';
   $('#pick-save').disabled = !s.keep;
   $('#pick-foot-note').textContent = s.open ? `${s.open} kart hələ seçilməyib` : 'Hamısı seçilib';
   $('#pick-only-open').classList.toggle('on', pickOnlyOpen);
-  $('#pick-send-drop').textContent = `📤 Qalmasınları göndər (${s.drop})`;
-  $('#pick-send-drop').disabled = !s.drop;
+  $('#pick-send-drop').textContent = `📤 Rədd edilənləri göndər (${s.drop})`;
+  $('#pick-send-drop').hidden = !s.drop;
 }
 
 // One card at a time, like the review mode: swipe right = keep, left = drop.
-// After a drop a small panel asks why (optional), then the next card comes.
+// After a drop a small panel asks why (optional: a ready reason, own words, or skip), then the next card comes.
 let pickI = 0;            // position in the deck
 let pickEnter = '';       // animation for the card that comes next
 
@@ -63,21 +63,31 @@ function pickNext(step = 1) {
 function chooseKeep(c) { setMark(c, 'keep'); pickStay = c.id; pickNext(1); }
 function chooseDrop(c) { setMark(c, 'drop'); pickStay = c.id; renderPickStats(); openWhy(c, true); }
 
+// The usual reasons (from the pack rules), one tap each.
+const WHY_CHIPS = ['Çox məşhurdur', 'Mənasız fakt', 'Bir mövzuya çox kart', 'Bir kartda çox fakt'];
+
 function openWhy(c, advance) {
   const sheet = $('#pick-why-sheet');
   const ta = $('#pick-why-text');
   $('#pick-why-title').textContent = c.answer || '';
   ta.value = pickWhy[c.id] || '';
   sheet.hidden = false;
-  setTimeout(() => ta.focus(), 50);
-  const done = save => {
+  // No focus on the text box: the keyboard would cover half the card on every drop.
+  const done = (save, reason) => {
+    if (reason != null) ta.value = reason;
     if (save) { const v = ta.value.trim(); if (v) pickWhy[c.id] = v; else delete pickWhy[c.id]; savePickMarks(); }
     sheet.hidden = true;
-    $('#pick-why-save').onclick = $('#pick-why-skip').onclick = null;
+    $('#pick-why-save').onclick = $('#pick-why-skip').onclick = $('#pick-why-undo').onclick = null;
     if (advance) pickNext(1); else renderPick();
   };
+  $('#pick-why-chips').replaceChildren(...WHY_CHIPS.map(r => el('button', { type: 'button', className: 'chip why-chip' + (ta.value === r ? ' on' : ''), onclick: () => done(true, r) }, r)));
   $('#pick-why-save').onclick = () => done(true);
   $('#pick-why-skip').onclick = () => done(false);
+  $('#pick-why-undo').hidden = !advance;
+  $('#pick-why-undo').onclick = () => {   // a mistaken tap or swipe: the card is open again and stays
+    setMark(c, null); delete pickWhy[c.id]; savePickMarks();
+    pickStay = null; advance = false; done(false);
+  };
 }
 
 function addPickSwipe(card, c) {
@@ -122,7 +132,9 @@ function pickCard(c) {
   if (c.tags?.length) { card.classList.add('tinted'); card.style = tagStyle(c.tags[0]); }
   if (mark === 'keep') card.append(el('span', { className: 'pick-badge keep' }, '✓ Qalsın'));
   if (mark === 'drop') card.append(el('span', { className: 'pick-badge drop' }, '✕ Qalmasın'));
-  if (mark === 'added') card.append(el('span', { className: 'pick-badge added' }, '✓ Artıq qeydlərinizdədir'));
+  if (mark === 'added') card.append(el('span', { className: 'pick-badge added' }, '✓ Artıq qeydlərindədir'));
+  // The warning is why a card is chosen or not: at the top, never below the fold.
+  if (c.check) card.append(el('p', { className: 'pick-check' }, '⚠ ' + c.check));
   const pics = (c.images || []).map(p => pack.images?.[p]).filter(Boolean);
   if (pics.length) card.append(el('div', { className: 'pick-pics' }, ...pics.map(src =>
     el('img', { src, alt: '', onclick: e => { e.stopPropagation(); $('#lightbox-img').src = src; $('#lightbox').showModal(); } }))));
@@ -131,10 +143,14 @@ function pickCard(c) {
   if (c.tags?.length) card.append(el('div', { className: 'pick-tags' },
     ...c.tags.map(t => { const s = el('span', { className: 'tag' }, '#' + t); s.style.cssText = tagStyle(t); return s; })));
   if (c.note) card.append(el('p', { className: 'pick-text muted' }, c.note));
-  if (c.check) card.append(el('p', { className: 'pick-check' }, '⚠ ' + c.check));
   if (mark === 'drop') card.append(el('button', { type: 'button', className: 'pick-why-show', onclick: () => openWhy(c, false) },
     pickWhy[c.id] ? 'Niyə: ' + pickWhy[c.id] + '  ✎' : '✎ Səbəb yaz'));
   if (mark !== 'added') addPickSwipe(card, c);
+  // A card longer than its box fades at the bottom until it is scrolled to the end.
+  const fade = () => card.classList.toggle('more', card.scrollHeight - card.scrollTop - card.clientHeight > 4);
+  card.addEventListener('scroll', fade, { passive: true });
+  requestAnimationFrame(fade);
+  card.querySelectorAll('img').forEach(img => img.addEventListener('load', fade, { once: true }));
   return card;
 }
 
@@ -153,7 +169,8 @@ function renderPick() {
     out.push(el('div', { className: 'card pick-end' },
       el('h3', {}, deck.length ? 'Paketin sonu' : 'Seçilməmiş kart qalmayıb'),
       el('p', {}, `✓ Qalsın: ${s.keep} · ✕ Qalmasın: ${s.drop}` + (s.open ? ` · seçilməyib: ${s.open}` : '')),
-      el('p', { className: 'muted' }, 'Aşağıdakı "Əlavə et" qalsınları qeydlərə yazır. "📤 Qalmasınları göndər" səbəbləri ilə siyahını göndərir.')));
+      el('p', { className: 'muted' }, '"Əlavə et" qalsın dediyin kartları qeydlərinə yazır. "📤 Rədd edilənləri göndər" onların siyahısını səbəbləri ilə göndərir.'),
+      s.keep ? el('button', { type: 'button', className: 'primary big', onclick: () => $('#pick-save').click() }, `Əlavə et (${s.keep})`) : null));
     if (deck.length) out.push(el('div', { className: 'answer-btns' },
       el('button', { type: 'button', className: 'big', onclick: () => pickNext(-1) }, '‹ Əvvəlki kart'),
       el('button', { type: 'button', className: 'big', onclick: () => { pickI = 0; pickEnter = 'enter'; renderPick(); } }, '↺ Əvvəldən')));
@@ -226,7 +243,7 @@ async function savePick() {
   items = mergeItems(items, add);
   changed();
   renderPick();
-  alert(`${add.length} kart əlavə olundu.`);
+  toast(`${add.length} kart əlavə olundu.`, [['Faktlara bax →', () => { pickDialog.close(); go('fact'); }]], 6000);
 }
 
 $('#file-pack').addEventListener('change', async e => {
@@ -271,7 +288,7 @@ $('#pick-send-drop').addEventListener('click', async () => {
     try { await navigator.share({ title: 'Qalmasın dediyim kartlar', text }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
-  try { await navigator.clipboard.writeText(text); alert('Siyahı kopyalandı. İndi istədiyiniz yerə yapışdırın.'); return; } catch {}
+  try { await navigator.clipboard.writeText(text); toast('Siyahı kopyalandı. İstədiyin yerə yapışdır.'); return; } catch {}
   const blob = new Blob([text], { type: 'text/plain' });
   const a = el('a', { href: URL.createObjectURL(blob), download: `${pack.id}-qalmasin.txt` });
   a.click();

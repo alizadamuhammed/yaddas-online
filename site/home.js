@@ -44,6 +44,22 @@ function renderHome() {
   const d = new Date();
   out.push(el('p', { className: 'h-date', textContent: `${cap(AZ_DAYS[d.getDay()])}, ${azDate(now)}` }));
 
+  // First start (no notes yet): what this is, where to begin, where the notes are kept.
+  const welcome = !all.some(i => ['fact', 'quote', 'question'].includes(i.type));
+  if (welcome) {
+    const signedIn = typeof account !== 'undefined' && account.user;
+    out.push(el('section', { className: 'h-card h-welcome' },
+      el('h2', { textContent: 'Yaddaş dəftərinə xoş gəldin' }),
+      el('p', { textContent: 'Faktları, kitablardan parçaları və sualları bir yerdə saxla. Cavabı olan fakt karta çevrilir, sonra onu təkrar edə bilərsən.' }),
+      el('div', { className: 'h-welcome-btns' },
+        el('button', { type: 'button', className: 'primary big', textContent: '+ İlk faktı yaz', onclick: () => openEditor(null, { type: 'fact' }) }),
+        el('button', { type: 'button', textContent: '📦 Kart paketi aç', onclick: () => $('#file-pack').click() }),
+        typeof onlineEnabled !== 'undefined' && onlineEnabled && !signedIn
+          ? el('button', { type: 'button', textContent: '👤 Hesaba gir', onclick: () => openAccount() }) : null),
+      !signedIn && !syncCfg ? el('p', { className: 'hint', textContent: 'Qeydlər hələlik yalnız bu cihazda saxlanılır.' }) : null,
+    ));
+  }
+
   // Review
   const last = sess[0];
   const lastLine = last
@@ -52,12 +68,12 @@ function renderHome() {
   // Today's review (spaced repetition): the due cards, then new ones up to the daily limit.
   const today = todayQueue(cards);
   const n = today.all.length;
-  out.push(el('section', { className: 'h-card h-review' + (n ? ' due' : '') },
+  if (!welcome) out.push(el('section', { className: 'h-card h-review' + (n ? ' due' : '') },
     el('div', { className: 'h-review-top' },
       el('div', {},
         el('div', { className: 'h-big', textContent: n || cards.length }),
-        el('div', { className: 'h-sub', textContent: n ? `bu gün təkrarlanmalı · ${today.due.length} vaxtı çatıb · ${today.fresh.length} yeni` : 'kart · bu gün üçün hamısı təkrarlanıb' })),
-      el('span', { className: 'h-emoji', textContent: n ? '🔁' : '✅' })),
+        el('div', { className: 'h-sub', textContent: n ? `bu gün təkrarlanmalı · ${today.due.length} vaxtı çatıb · ${today.fresh.length} yeni` : cards.length ? 'kart · bu gün üçün hamısı təkrarlanıb' : 'kart yoxdur' })),
+      el('span', { className: 'h-emoji', textContent: n ? '🔁' : cards.length ? '✅' : '🗂' })),
     el('p', { className: 'h-note', textContent: cards.length ? lastLine : 'Fakta cavab yazanda o, təkrar kartına çevrilir.' }),
     cards.length ? el('button', {
       type: 'button', className: 'primary big', textContent: n ? `▶ Bu günün təkrarı (${n})` : `▶ Təsadüfi ${Math.min(10, cards.length)} kart`,

@@ -119,6 +119,18 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+// A short message at the bottom instead of alert(): it does not block, and can carry a button or two.
+// Inside an open modal dialog it goes into the dialog (the page under a modal is inert).
+function toast(text, actions = [], ms = 4000) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+  const box = el('div', { className: 'toast', role: 'status' }, el('span', { textContent: text }),
+    ...actions.map(([label, fn]) => el('button', { type: 'button', textContent: label, onclick: () => { box.remove(); fn(); } })));
+  host.append(box);
+  setTimeout(() => box.remove(), ms);
+  return box;
+}
+
 // Dates in Azerbaijani (browsers often lack the month names).
 const AZ_MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avqust', 'sentyabr', 'oktyabr', 'noyabr', 'dekabr'];
 const AZ_DAYS = ['bazar', 'bazar ertəsi', 'çərşənbə axşamı', 'çərşənbə', 'cümə axşamı', 'cümə', 'şənbə'];
