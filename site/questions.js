@@ -1,7 +1,7 @@
 'use strict';
 // My questions: NHN ("Nə? Harada? Nə zaman?") questions and Xəmsə themes (5 questions, 10–50 points).
 
-const Q_STATUS = { idea: 'İdeya', work: 'İşlənir', ready: 'Hazır', played: 'Oynanılıb' };
+const Q_STATUS = { idea: 'İdeya', work: 'İşlənir', ready: 'Hazır', played: 'Oynanıb' };
 const XEMSE_POINTS = [10, 20, 30, 40, 50];
 
 const qDialog = $('#q-dialog');

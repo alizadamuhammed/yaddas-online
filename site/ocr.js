@@ -17,7 +17,7 @@ function loadScript(src) {
     if (window.Tesseract) return resolve();
     const s = el('script', { src, async: true });
     s.onload = resolve;
-    s.onerror = () => reject(new Error('Mətn tanıma proqramı yüklənmədi. İnterneti yoxlayın.'));
+    s.onerror = () => reject(new Error('Mətn tanıma proqramı yüklənmədi. İnterneti yoxla.'));
     document.head.append(s);
   });
 }
@@ -75,9 +75,9 @@ async function runOcr(file) {
     $('#ocr-result').hidden = false;
     ocrStatus.textContent = text
       ? (ocrMode === 'reader'
-        ? 'Hazırdır. Lazım olan hissəni seçin (seçməsəniz, hamısı götürüləcək).'
-        : 'Hazırdır. Lazım olan hissəni seçin (barmaqla basıb saxlayın) və ya mətni düzəldin.')
-      : 'Mətn tapılmadı. Şəkli daha yaxından və işıqlı yerdə çəkin.';
+        ? 'Hazırdır. Lazım olan hissəni seç (seçməsən, hamısı götürüləcək).'
+        : 'Hazırdır. Lazım olan hissəni seç (barmaqla basıb saxla) və ya mətni düzəlt.')
+      : 'Mətn tapılmadı. Şəkli daha yaxından və işıqlı yerdə çək.';
   } catch (err) {
     tessLoading = null;
     ocrStatus.textContent = err.message || 'Xəta baş verdi.';
@@ -105,7 +105,7 @@ function openOcr(mode, page = null) {
   $('#btn-ocr-fact').hidden = $('#btn-ocr-quote').hidden = !inReader;
   $('#ocr-preview').hidden = true;
   $('#ocr-result').hidden = true;
-  ocrStatus.textContent = inReader ? `Səhifə ${page} oxunur…` : 'Kitab səhifəsinin şəklini çəkin və ya qalereyadan seçin.';
+  ocrStatus.textContent = inReader ? `Səhifə ${page} oxunur…` : 'Kitab səhifəsinin şəklini çək və ya qalereyadan seç.';
   ocrDialog.showModal();
 }
 
@@ -124,7 +124,7 @@ $('#ocr-input').addEventListener('change', e => {
 ocrLang.addEventListener('change', () => localStorage.setItem(OCR_LANG_KEY, ocrLang.value));
 $('#btn-ocr-selection').addEventListener('click', () => {
   const { selectionStart: s, selectionEnd: e, value } = ocrText;
-  if (s === e) { ocrStatus.textContent = 'Əvvəlcə mətndən bir hissə seçin, ya da “Hamısını götür” basın.'; return; }
+  if (s === e) { ocrStatus.textContent = 'Əvvəlcə mətndən bir hissə seç, ya da “Hamısını götür” düyməsinə bas.'; return; }
   insertIntoText(value.slice(s, e));
 });
 $('#btn-ocr-all').addEventListener('click', () => insertIntoText(ocrText.value));

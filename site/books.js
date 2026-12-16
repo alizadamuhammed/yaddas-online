@@ -60,7 +60,7 @@ function renderLibrary() {
   const pos = bookPos();
   box.replaceChildren(
     el('div', { className: 'lib-head' },
-      el('p', { className: 'muted', textContent: 'PDF kitab əlavə edin, oxuyarkən mətni seçib fakt və ya material kimi saxlayın.' }),
+      el('p', { className: 'muted', textContent: 'PDF kitab əlavə et, oxuyarkən mətni seçib fakt və ya material kimi saxla.' }),
       el('label', { className: 'filebtn primary-file' }, '+ PDF əlavə et',
         el('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true, onchange: onPdfPicked })),
     ),
@@ -145,7 +145,7 @@ bookForm.addEventListener('submit', async e => {
 $('#btn-book-cancel').addEventListener('click', () => bookDialog.close());
 $('#btn-book-delete').addEventListener('click', async () => {
   const b = bookDraft?.book;
-  if (!b || !confirm(`“${b.title}” silinsin? Ondan yazdığınız fakt və materiallar qalacaq.`)) return;
+  if (!b || !confirm(`“${b.title}” silinsin? Ondan yazdığın fakt və materiallar qalacaq.`)) return;
   const file = b.file;
   // Keep only a tombstone so other devices learn about the deletion.
   for (const k of Object.keys(b)) if (!['id', 'type', 'created'].includes(k)) delete b[k];
@@ -191,7 +191,7 @@ async function openReader(book, page) {
   } catch (err) {
     if (rd?.book !== book) return;
     if (err.message === 'nofile' || /tapılmadı|404/.test(err.message)) {
-      setReaderMsg('Bu kitabın PDF faylı bu cihazda yoxdur. Faylı seçin:');
+      setReaderMsg('Bu kitabın PDF faylı bu cihazda yoxdur. Faylı seç:');
       $('#rd-attach').hidden = false;
     } else {
       setReaderMsg('Kitab açılmadı: ' + (err.message === 'Failed to fetch' ? 'internet yoxdur.' : err.message));

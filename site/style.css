@@ -4,7 +4,7 @@
   --ink: #1f2328;
   --muted: #5b6270;
   --line: #e3dfd6;
-  --field-line: #a39d90;
+  --field-line: #949083;
   --accent: #2f5d8a;
   --accent-soft: #e6eef6;
   --danger: #b42318;
@@ -27,7 +27,7 @@
     --ink: #e6e6e6;
     --muted: #9aa0a6;
     --line: #30343a;
-    --field-line: #5d636b;
+    --field-line: #6b7178;
     --accent: #7fb0e0;
     --accent-soft: #23303d;
     --danger: #f28b82;
@@ -229,7 +229,7 @@ select.chip { padding-right: 8px; }
 .cloze { color: var(--accent); }
 .star {
   position: absolute; top: 6px; right: 6px; border: none; background: none; padding: 4px 8px;
-  font-size: 1.25rem; line-height: 1; color: var(--muted);
+  font-size: 1.25rem; line-height: 1; color: var(--muted); min-width: 40px; min-height: 40px;
 }
 .star.on { color: var(--star); }
 .badge-used { color: var(--used); font-weight: 600; }
@@ -743,3 +743,4 @@ dialog .toast { position: absolute; top: 70px; bottom: auto; }   /* in a sheet: 
 .h-welcome p { margin: 0; }
 .h-welcome .h-welcome-btns { display: grid; gap: 8px; }
 .h-welcome .h-welcome-btns button { width: 100%; }
+.tp-all:empty { display: none; }

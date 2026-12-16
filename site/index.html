@@ -52,7 +52,7 @@
 
     <section id="drafts" hidden>
       <div class="quick">
-        <textarea id="draft-input" rows="3" placeholder="Ağlınıza gələni tez yazın: sonra fakta, materiala və ya suala çevirərsiniz…"></textarea>
+        <textarea id="draft-input" rows="3" placeholder="Ağlına gələni tez yaz: sonra fakta, materiala və ya suala çevirərsən…"></textarea>
         <button type="button" id="btn-draft-add" class="primary">+ Qaralamaya at</button>
       </div>
       <div id="draft-filters" class="filters"></div>
@@ -74,7 +74,7 @@
         <select id="sort">
           <option value="new">Ən yeni əvvəldə</option>
           <option value="old">Ən köhnə əvvəldə</option>
-          <option value="edited">Son dəyişən</option>
+          <option value="edited">Son dəyişdirilən</option>
           <option value="az">A–Z</option>
           <option value="shuffle">Qarışıq</option>
         </select>
@@ -91,7 +91,7 @@
           <option value="idea">İdeya</option>
           <option value="work">İşlənir</option>
           <option value="ready">Hazır</option>
-          <option value="played">Oynanılıb</option>
+          <option value="played">Oynanıb</option>
         </select>
         <select id="filter-used" hidden>
           <option value="all">Hamısı</option>
@@ -99,7 +99,7 @@
           <option value="used">Sualda istifadə olunub</option>
         </select>
       </div>
-      <div class="fs-label">Teqlər <span class="muted">(bir neçəsini seçsəniz, hamısı olanlar)</span></div>
+      <div class="fs-label">Teqlər <span class="muted">(bir neçə teq seçsən, hamısı olan qeydlər göstərilir)</span></div>
       <div id="tag-cloud"></div>
       <div class="fs-tools">
         <button id="btn-sources" class="chip">📚 Mənbələrə görə</button>
@@ -148,13 +148,13 @@
     <form id="form" method="dialog">
       <h2 id="form-title">Yeni fakt</h2>
       <div class="label-row">
-        <label for="f-text" data-only="fact">Mətn / sual</label>
+        <label for="f-text" data-only="fact">Mətn</label>
         <label for="f-text" data-only="quote">Mətn</label>
         <button type="button" id="btn-ocr" class="small">📷 Şəkildən mətn</button>
       </div>
       <textarea id="f-text" name="text" rows="5" required></textarea>
       <div id="similar" class="similar" hidden></div>
-      <label data-only="fact">Cavab <span class="muted">(doldursanız, fakt təkrar üçün karta çevrilir)</span>
+      <label data-only="fact">Cavab <span class="muted">(doldursan, fakt təkrar üçün karta çevrilir)</span>
         <input name="answer" type="text" autocomplete="off">
       </label>
       <label data-only="fact">Təkrar sualı <span class="muted">(istəyə bağlı: təkrarda mətnin yerinə bu soruşulur, mətn cavabla birgə açılır)</span>
@@ -242,7 +242,7 @@
             <option value="idea">İdeya</option>
             <option value="work">İşlənir</option>
             <option value="ready">Hazır</option>
-            <option value="played">Oynanılıb</option>
+            <option value="played">Oynanıb</option>
           </select>
         </label>
         <label>Harada oynanılıb <input name="venue" type="text" autocomplete="off" placeholder="turnir, tarix"></label>
@@ -322,7 +322,7 @@
   <dialog id="tag-dialog">
     <form>
       <h2>Teqlər</h2>
-      <p class="muted">Adı dəyişmək üçün üstünə yazın. Mövcud bir teqin adını yazsanız, ikisi birləşəcək.</p>
+      <p class="muted">Adı dəyişmək üçün üstünə yaz. Mövcud bir teqin adını yazsan, ikisi birləşəcək.</p>
       <div id="tag-rows"></div>
       <menu><span class="spacer"></span><button type="button" id="btn-tags-close" class="primary">Hazır</button></menu>
     </form>
@@ -395,7 +395,7 @@
       <button type="button" id="rd-zoom-in" aria-label="Böyüt">+</button>
       <button type="button" id="rd-ocr" title="Bu səhifəni şəkil kimi oxu (skan olunmuş kitablar üçün)">🔤</button>
     </div>
-    <p id="rd-hint" class="rd-hint" hidden>Bu səhifədə seçilə bilən mətn yoxdur (skan). <b>🔤</b> düyməsi ilə mətnə çevirin.</p>
+    <p id="rd-hint" class="rd-hint" hidden>Bu səhifədə seçilə bilən mətn yoxdur (skan). <b>🔤</b> düyməsi ilə mətnə çevir.</p>
     <div id="rd-scroll">
       <p id="rd-msg" class="rd-msg" hidden></p>
       <label id="rd-attach" class="filebtn primary-file rd-attach" hidden>PDF faylını seç
@@ -540,10 +540,10 @@
 
   <dialog id="sync-dialog">
     <form id="sync-form">
-      <h2>Ayarlar</h2>
+      <h2 tabindex="-1" autofocus>Ayarlar</h2>
       <h3 class="set-h">Sinxronizasiya</h3>
-      <p class="muted">Qeydlər və şəkillər sizin <b>private</b> GitHub reponuzda saxlanılır.
-        Telefon və kompüterdə eyni repo və token yazın, hər ikisində eyni qeydlər görünəcək.</p>
+      <p class="muted">Qeydlər və şəkillər sənin <b>private</b> GitHub reponda saxlanılır.
+        Telefon və kompüterdə eyni repo və token yaz, hər ikisində eyni qeydlər görünəcək.</p>
       <label>Məlumat reposu
         <input name="repo" type="text" placeholder="istifadəçi/yaddas-data" autocomplete="off" autocapitalize="off" spellcheck="false" required>
       </label>
@@ -560,7 +560,7 @@
       <h3 class="set-h">Yedək</h3>
       <p class="muted" id="storage-note"></p>
       <div class="set-row">
-        <button type="button" id="btn-export">Yedəklə (JSON yüklə)</button>
+        <button type="button" id="btn-export">Yedəyi endir (JSON)</button>
         <label class="filebtn">Yedəkdən bərpa et
           <input type="file" id="file-import" accept="application/json,.json" hidden>
         </label>

@@ -352,7 +352,7 @@ function reviewHomeView() {
   if (!all.length) {
     out.push(el('div', { className: 'help' },
       el('p', {}, el('b', { textContent: 'Hələ kart yoxdur.' })),
-      el('p', {}, 'Faktı əlavə edəndə ', el('b', { textContent: 'Cavab' }), ' sahəsini doldurun, fakt karta çevriləcək. Məsələn: “22 noyabr 1963-cü ildə Kennedini öldürən şəxs” → cavab “Li Harvi Osvald”.'),
+      el('p', {}, 'Faktı əlavə edəndə ', el('b', { textContent: 'Cavab' }), ' sahəsini doldur, fakt karta çevriləcək. Məsələn: “22 noyabr 1963-cü ildə Kennedini öldürən şəxs” → cavab “Li Harvi Osvald”.'),
     ));
     out.push(...archiveView());
     return out;
@@ -383,17 +383,17 @@ function reviewHomeView() {
         el('span', { className: 'hint', textContent: rvOpts.mode === 'and'
           ? 'Yalnız seçilən teqlərin hamısı olan kartlar.'
           : 'Seçilən teqlərdən ən azı biri olan kartlar.' }),
-      ) : el('span', { className: 'hint', textContent: rvOpts.tags.length ? 'Bir neçə teq seçsəniz, VƏ / VƏ YA seçimi çıxacaq.' : 'Heç biri seçilməsə, bütün kartlar.' }),
+      ) : el('span', { className: 'hint', textContent: rvOpts.tags.length ? 'Bir neçə teq seçsən, VƏ / VƏ YA seçimi çıxacaq.' : 'Heç biri seçilməsə, bütün kartlar.' }),
     ),
-    el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Sual sayı' }),
+    el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Kart sayı' }),
       segmented([[10, '10'], [20, '20'], [30, '30'], [50, '50'], ['all', 'Hamısı']], rvOpts.count, v => set({ count: v }))),
-    el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Hər suala vaxt' }),
+    el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Hər karta vaxt' }),
       segmented([[0, 'Yox'], [5, '5 san'], [7, '7'], [10, '10'], [15, '15'], [30, '30']], rvOpts.timer, v => set({ timer: v }))),
     el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: rvOpts.star, onchange: e => set({ star: e.target.checked }) }), ' Yalnız ulduzlular'),
     el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: rvOpts.mask !== false, onchange: e => set({ mask: e.target.checked }) }), ' Mətndə cavabı gizlət (___)'),
     el('button', {
       type: 'button', className: 'primary big start', disabled: !n,
-      textContent: n ? `▶ Başla: ${n} sual` + (rvOpts.timer ? ` · ${rvOpts.timer} san` : '') : rvOpts.only === 'due' ? '✅ Bu gün üçün təkrar qalmayıb' : 'Bu seçimə uyğun kart yoxdur',
+      textContent: n ? `▶ Başla: ${n} kart` + (rvOpts.timer ? ` · ${rvOpts.timer} san` : '') : rvOpts.only === 'due' ? '✅ Bu gün üçün təkrar qalmayıb' : 'Bu seçimə uyğun kart yoxdur',
       onclick: () => startReview(pool),
     }),
     el('p', { className: 'hint center', textContent: `Uyğun kart: ${pool.length}` }),
@@ -430,14 +430,14 @@ function reviewCardView() {
   if (rv.revealed) {
     card.append(el('p', { className: 'card-a', textContent: it.answer }));
     if (prompt) card.append(el('p', { className: 'card-text', textContent: it.text }));
-    if (rv.timedOut) card.append(el('p', { className: 'timeout', textContent: '⏱ Vaxt bitdi: bilmədin sayıldı' }));
+    if (rv.timedOut) card.append(el('p', { className: 'timeout', textContent: '⏱ Vaxt bitdi: “bilmədim” sayıldı' }));
     const meta = [it.source, ...(it.tags || []).map(t => '#' + t)].filter(Boolean).join(' · ');
     if (meta) card.append(el('p', { className: 'meta', textContent: meta }));
     if (it.note) card.append(el('p', { className: 'note' + (it.note.includes('⚠') ? ' warn' : ''), textContent: it.note }));
     if (it.images?.length) card.append(el('div', { className: 'thumbs' },
       ...it.images.map(p => thumb(p, { onclick: e => { e.stopPropagation(); openLightbox(p); } }))));
   } else {
-    card.append(el('p', { className: 'tap-hint', textContent: 'Cavabı görmək üçün toxunun' }));
+    card.append(el('p', { className: 'tap-hint', textContent: 'Cavabı görmək üçün toxun' }));
   }
 
   const timerBar = rv.opts.timer && !rv.revealed
@@ -476,11 +476,11 @@ function reviewSummaryView() {
   const st = sessionStats(rv.results);
   const missedIds = rv.results.filter(r => !r[1]).map(r => r[0]);
   const missed = missedIds.map(byId).filter(i => i && !i.deleted && isCard(i));
-  const cheer = !rv.results.length ? 'Heç bir kart cavablanmadı' : st.pct >= 80 ? 'Əla! 🎉' : st.pct >= 50 ? 'Yaxşı nəticə 👍' : 'Davam edin, alınacaq 💪';
+  const cheer = !rv.results.length ? 'Heç bir kart cavablanmadı' : st.pct >= 80 ? 'Əla! 🎉' : st.pct >= 50 ? 'Yaxşı nəticə 👍' : 'Davam et, alınacaq 💪';
   return [el('div', { className: 'card summary' },
     el('h2', { textContent: rv.results.length < rv.queue.length ? 'Dayandırıldı' : 'Bitdi!' }),
     el('p', { className: 'hint', textContent: topicLabel(rv.opts) }),
-    el('div', { className: 'ring', style: `--p:${st.pct}` }, el('b', { textContent: `${st.pct}%` }), el('span', { textContent: 'bildiniz' })),
+    el('div', { className: 'ring', style: `--p:${st.pct}` }, el('b', { textContent: `${st.pct}%` }), el('span', { textContent: 'bildin' })),
     el('p', { className: 'cheer', textContent: cheer }),
     el('div', { className: 'pills' },
       el('span', { className: 'pill yes', textContent: `✓ Bildin: ${st.known}` }),
@@ -511,7 +511,7 @@ function archiveView() {
   const list = sessions();
   const out = [el('h3', { textContent: 'Arxiv' })];
   if (!list.length) {
-    out.push(el('p', { className: 'muted', textContent: 'Etdiyiniz hər təkrar burada tarix və saatı ilə saxlanılacaq.' }));
+    out.push(el('p', { className: 'muted', textContent: 'Etdiyin hər təkrar burada tarix və saatı ilə saxlanılacaq.' }));
     return out;
   }
   let lastDay = '';

@@ -64,7 +64,7 @@ function renderHome() {
   const last = sess[0];
   const lastLine = last
     ? `Son təkrar: ${dayLabel(last.started).toLowerCase()}, ${hhmm(last.started)} · ${sessionStats(last.results || []).pct}%`
-    : 'Hələ təkrar etməmisiniz.';
+    : 'Hələ təkrar etməmisən.';
   // Today's review (spaced repetition): the due cards, then new ones up to the daily limit.
   const today = todayQueue(cards);
   const n = today.all.length;
@@ -92,7 +92,7 @@ function renderHome() {
       el('div', { className: 'h-fact', onclick: () => { if (!dayFactOpen) { dayFactOpen = true; renderHome(); } else openView(f); } },
         dayFactOpen
           ? el('p', { className: 'h-fact-a', textContent: f.answer })
-          : el('p', { className: 'h-fact-a hidden-answer', textContent: '• • •', title: 'Cavabı görmək üçün toxunun' }),
+          : el('p', { className: 'h-fact-a hidden-answer', textContent: '• • •', title: 'Cavabı görmək üçün toxun' }),
         el('p', { className: 'h-fact-q', textContent: dayFactOpen ? f.text : maskAnswer(f.text, f.answer) }),
         f.tags?.length ? el('div', { className: 'tags' }, ...f.tags.map(t => tagChip(t))) : null,
       ),
@@ -108,7 +108,7 @@ function renderHome() {
 
   // Drafts
   const drafts = all.filter(i => i.type === 'draft' && !draftDone(i)).sort((a, b) => b.created - a.created);
-  const input = el('textarea', { rows: 2, placeholder: 'Ağlınıza gələni tez yazın…', className: 'h-draft-input' });
+  const input = el('textarea', { rows: 2, placeholder: 'Ağlına gələni tez yaz…', className: 'h-draft-input' });
   const add = () => {
     const text = input.value.trim();
     if (!text) { input.focus(); return; }
@@ -137,7 +137,7 @@ function renderHome() {
       tile(added('question'), 'yeni sual', () => go('question')),
       tile(weekSess.length, 'təkrar' + (pct != null ? ` · ${pct}%` : ''), () => go('review')),
     ),
-    el('p', { className: 'h-streak', textContent: st ? `🔥 ${st} gün ardıcıl işləmisiniz` : 'Bu gün bir fakt əlavə edin və ya təkrar edin, seriya başlasın.' }),
+    el('p', { className: 'h-streak', textContent: st ? `🔥 ${st} gün ardıcıl işləmisən` : 'Bu gün bir fakt əlavə et və ya təkrar et, seriya başlasın.' }),
   ));
 
   // Quick add

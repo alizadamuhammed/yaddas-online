@@ -19,7 +19,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // On phones, windows are sheets that slide up from the bottom: drag the handle down to close.
 const phone = matchMedia('(max-width: 560px)');
 document.querySelectorAll('dialog:not(#lightbox)').forEach(d => {
-  const handle = el('div', { className: 'sheet-handle', title: 'Bağlamaq üçün aşağı çəkin' });
+  const handle = el('div', { className: 'sheet-handle', title: 'Bağlamaq üçün aşağı çək' });
   handle.setAttribute('aria-hidden', 'true');
   d.prepend(handle);
   let y0 = null, dy = 0;

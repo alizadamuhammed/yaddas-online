@@ -351,8 +351,8 @@ function render() {
   $('#btn-filter-show').textContent = `${rows.length} nəticəni göstər`;
   empty.hidden = rows.length > 0;
   empty.textContent = total === 0
-    ? ({ fact: 'Hələ fakt yoxdur. “+” ilə ilkini əlavə edin.', quote: 'Hələ material yoxdur. Kitabdan bir parça əlavə edin.',
-         question: 'Hələ sual yoxdur. “+” ilə NHN sualı və ya Xəmsə mövzusu yazın.' })[state.type]
+    ? ({ fact: 'Hələ fakt yoxdur. “+” ilə ilkini əlavə et.', quote: 'Hələ material yoxdur. Kitabdan bir parça əlavə et.',
+         question: 'Hələ sual yoxdur. “+” ilə NHN sualı və ya Xəmsə mövzusu yaz.' })[state.type]
     : 'Heç nə tapılmadı.';
 }
 
@@ -387,7 +387,7 @@ function renderItem(it, words = [], { inDialog = false, mode = 'list' } = {}) {
   if (title) {
     li.classList.add('has-title');
     li.append(hidden
-      ? el('p', { className: 'title hidden-answer', textContent: '• • •', title: 'Cavabı görmək üçün toxunun' })
+      ? el('p', { className: 'title hidden-answer', textContent: '• • •', title: 'Cavabı görmək üçün toxun' })
       : el('p', { className: 'title' }, highlighted(title, words)));
   }
   if (it.text) li.append(el('p', { className: 'text' }, highlighted(it.text, words)));
@@ -809,7 +809,7 @@ function setupTagPick(input) {
     const cur = get();
     chosen.replaceChildren(...(cur.length
       ? cur.map(t => el('button', { type: 'button', className: 'tag on', textContent: '#' + t + ' ✕', title: 'Götür', style: tagStyle(t), onclick: () => toggle(t) }))
-      : [el('span', { className: 'muted', textContent: 'Teq seçilməyib' })]));
+      : [el('span', { className: 'muted', textContent: tagCounts().length ? 'Teq seçilməyib' : 'Teq yaz və Enter bas' })]));
     const q = fold(search.value.trim());
     const counts = tagCounts();
     const shown = counts.filter(([t]) => !q || fold(t).includes(q));
@@ -817,7 +817,7 @@ function setupTagPick(input) {
       ? shown.map(([t, n]) => el('button', {
           type: 'button', className: 'tag' + (cur.includes(t) ? ' on' : ''), style: tagStyle(t), onclick: () => toggle(t),
         }, '#' + t, el('small', { textContent: n })))
-      : [el('span', { className: 'muted', textContent: counts.length ? 'Belə teq yoxdur.' : 'Hələ teq yoxdur.' })]));
+      : counts.length ? [el('span', { className: 'muted', textContent: 'Belə teq yoxdur.' })] : []));
     const typed = normTag(search.value.split(/[,;]/)[0] || '');
     const exists = counts.some(([t]) => t === typed);
     create.hidden = !typed || exists;
@@ -901,7 +901,7 @@ $('#btn-random-next').addEventListener('click', () => showRandom());
 $('#btn-random-close').addEventListener('click', () => randomDialog.close());
 
 // ---------- Navigation ----------
-const PAGE_TITLE = { home: 'Bu gün', fact: 'Faktlar', quote: 'Materiallar', question: 'Suallarım', review: 'Təkrar', draft: 'Qaralama', books: 'Kitablar' };
+const PAGE_TITLE = { home: 'Bu gün', fact: 'Faktlar', quote: 'Materiallar', question: 'Suallar', review: 'Təkrar', draft: 'Qaralama', books: 'Kitablar' };
 const COUNT_WORD = { fact: 'fakt', quote: 'material', question: 'sual' };
 function go(type) {
   if (state.type === type) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -993,6 +993,6 @@ $('#file-import').addEventListener('change', async e => {
     changed();
     alert(`Bərpa olundu. Qeyd sayı: ${before} → ${live().length}.`);
   } catch {
-    alert('Bu fayl oxunmadı. “Yedəklə” ilə yüklənmiş JSON faylı seçin.');
+    alert('Bu fayl oxunmadı. “Yedəyi endir” ilə alınmış JSON faylını seç.');
   }
 });

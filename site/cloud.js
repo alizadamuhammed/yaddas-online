@@ -42,7 +42,7 @@ function scheduleCloud(delay = 1500) {
 function cloudErrorText(err) {
   const msg = String(err?.message || err || '');
   if (!navigator.onLine || /failed to fetch|networkerror|load failed/i.test(msg)) return 'İnternet bağlantısı yoxdur';
-  if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: hesabdan çıxıb yenidən daxil olun';
+  if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: hesabdan çıxıb yenidən daxil ol';
   if (err?.code === '42P01' || err?.code === 'PGRST205') return 'Bazada cədvəl yoxdur (supabase/001_schema.sql işlədilməyib)';
   return msg || 'Naməlum xəta';
 }
@@ -225,7 +225,7 @@ async function doSwitchScope(uid) {
   render();
   setSyncStatus(syncCfg ? 'busy' : 'off');
   if (syncCfg) runSync();
-  if (lost.length) alert('Hesab dəyişdi, açıq pəncərə bağlandı. Bu mətn saxlanmamışdı (lazımdırsa, köçürüb yenidən yazın):\n\n' + lost.join('\n\n———\n\n'));
+  if (lost.length) alert('Hesab dəyişdi, açıq pəncərə bağlandı. Bu mətn saxlanmamışdı (lazımdırsa, köçürüb yenidən yaz):\n\n' + lost.join('\n\n———\n\n'));
   return old;
 }
 
@@ -271,9 +271,9 @@ async function offerDeviceNotes(uid) {
   const n = countable(fresh);
   if (!n || scopeUid !== uid) return;
   lsSet(OFFERED_KEY, guest.reduce((m, i) => Math.max(m, i.updated || 0), seen));
-  if (!confirm(`Bu cihazda hesabsız yazılmış ${n} qeyd var. Hesabınıza köçürülsün?\n\n` +
+  if (!confirm(`Bu cihazda hesabsız yazılmış ${n} qeyd var. Hesabına köçürülsün?\n\n` +
     'Köçürüləndən sonra onlar hesabınızda olacaq (hesabsız rejimdə yox). ' +
-    '“Cancel” seçsəniz, bu cihazda hesabsız qalacaq və bir daha avtomatik soruşulmayacaq; sonra “Hesab” pəncərəsindəki düymə ilə köçürmək olar.')) return;
+    '“Cancel” seçsən, bu cihazda hesabsız qalacaq və bir daha avtomatik soruşulmayacaq; sonra “Hesab” pəncərəsindəki düymə ilə köçürmək olar.')) return;
   await moveGuestNotes(uid, fresh);
 }
 
@@ -350,7 +350,7 @@ async function cloudBeforeSignOut() {
     if (!cloud.imgs[p] && (cloud.fails[p] || 0) < 3 && await getImageRec(p).catch(() => null)) f++;
   }
   const what = [n && `${n} dəyişiklik`, f && `${f} şəkil/fayl`].filter(Boolean).join(' və ');
-  if (what && !confirm(`${what} hələ hesaba göndərilməyib. Çıxsanız, onlar bu cihazda qalacaq və yenidən daxil olanda göndəriləcək. Çıxılsın?`)) return false;
+  if (what && !confirm(`${what} hələ hesaba göndərilməyib. Çıxsan, onlar bu cihazda qalacaq və yenidən daxil olanda göndəriləcək. Çıxılsın?`)) return false;
   // Nothing unsent: the account's copy on this device is not needed (it is all on the server).
   dropOnSignOut = what ? null : scopeUid;
   return true;

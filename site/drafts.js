@@ -53,7 +53,7 @@ function renderDrafts() {
 
   $('#draft-list').replaceChildren(...shown.map(renderDraft));
   $('#draft-empty').hidden = shown.length > 0;
-  $('#draft-empty').textContent = all.length ? 'Burada heç nə yoxdur.' : 'Ağlınıza gələni yuxarıda yazın: sonra onu fakta, materiala və ya suala çevirərsiniz.';
+  $('#draft-empty').textContent = all.length ? 'Burada heç nə yoxdur.' : 'Ağlına gələni yuxarıda yaz: sonra onu fakta, materiala və ya suala çevirərsən.';
 }
 
 function renderDraft(d) {

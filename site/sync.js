@@ -210,7 +210,7 @@ function renderSyncPill() {
   btn.textContent = kind === 'ok' ? `Sinxron ✓ ${last ? hhmm(last) : ''}`.trim() : SYNC_TEXT[kind];
   btn.dataset.state = kind;
   const line = p => `${p.name}: ${p.kind === 'ok' ? '✓ ' + (p.last ? hhmm(p.last) : '') : (p.detail || SYNC_TEXT[p.kind])}`;
-  btn.title = parts.length ? parts.map(line).join('\n') + (kind === 'error' ? '\nYenidən cəhd üçün basın' : '') : 'Qeydlər yalnız bu cihazdadır. Sinxronizasiyanı qurmaq üçün toxun.';
+  btn.title = parts.length ? parts.map(line).join('\n') + (kind === 'error' ? '\nYenidən cəhd üçün bas' : '') : 'Qeydlər yalnız bu cihazdadır. Sinxronizasiyanı qurmaq üçün toxun.';
 }
 
 function setSyncStatus(kind, detail = '') {
@@ -223,8 +223,8 @@ function setSyncStatus(kind, detail = '') {
   msg.classList.toggle('ok', kind === 'ok');
   $('#storage-note').textContent = syncCfg
     ? `Qeydlər GitHub-da (${syncCfg.repo}) saxlanılır və cihazlar arasında sinxronlaşır.`
-    : (cloudState ? 'Qeydlər online hesabınızda saxlanılır. GitHub sinxronu əlavə yedək kimi qoşula bilər.'
-      : 'Qeydlər yalnız bu brauzerdə saxlanılır. Sinxronizasiyanı qoşun və ya vaxtaşırı yedəkləyin.');
+    : (cloudState ? 'Qeydlər onlayn hesabında saxlanılır. GitHub sinxronu əlavə yedək kimi qoşula bilər.'
+      : 'Qeydlər yalnız bu brauzerdə saxlanılır. Sinxronizasiyanı qoş və ya vaxtaşırı yedəyi endir.');
 }
 
 // One repo belongs to one side on this device: an account or the signed-out notes.
@@ -237,8 +237,8 @@ function repoUsedElsewhere(repo) {
     try { cfg = JSON.parse(localStorage.getItem(k)); } catch { /* ignore */ }
     if (cfg?.repo?.toLowerCase() !== repo.toLowerCase()) continue;
     return k === 'yaddas-online.sync'
-      ? 'Bu repo bu cihazda hesabsız qeydlər üçün qoşulub. Eyni repo iki yerə qoşula bilməz: hesabdan çıxıb orada söndürün və ya başqa repo seçin.'
-      : 'Bu repo bu cihazda başqa hesab üçün qoşulub. Eyni repo iki yerə qoşula bilməz: başqa repo seçin.';
+      ? 'Bu repo bu cihazda hesabsız qeydlər üçün qoşulub. Eyni repo iki yerə qoşula bilməz: hesabdan çıxıb orada söndür və ya başqa repo seç.'
+      : 'Bu repo bu cihazda başqa hesab üçün qoşulub. Eyni repo iki yerə qoşula bilməz: başqa repo seç.';
   }
   return null;
 }
@@ -283,7 +283,7 @@ syncForm.addEventListener('submit', async e => {
     const res = await gh('', { cfg: { repo, token } });
     if (!res.ok) throw httpError(res);
     const info = await res.json();
-    if (!info.private) throw new Error('Bu repo public-dir: qeydləriniz hamıya görünər. Private repo seçin.');
+    if (!info.private) throw new Error('Bu repo public-dir: qeydlərin hamıya görünər. Private repo seç.');
     if (info.permissions && !info.permissions.push) throw new Error('Tokenin bu repoya yazmaq icazəsi yoxdur (Contents: Read and write).');
     const other = repoUsedElsewhere(repo);
     if (other) throw new Error(other);

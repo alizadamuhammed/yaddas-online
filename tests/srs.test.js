@@ -69,7 +69,7 @@ test('köhnə qeydlər: bilmirəm = vaxtı çatıb, qalanı yeni; orijinal tətb
   assert.match(head, /5\s*yeni \(bu gün\)/);
   assert.match(head, /2\s*bilmədiklərim/);
   assert.match(await page.locator('#review .seg button.on').first().innerText(), /Vaxtı çatanlar \(8\)/);
-  assert.match(await page.locator('#review .start').innerText(), /Başla: 8 sual/);
+  assert.match(await page.locator('#review .start').innerText(), /Başla: 8 kart/);
 
   // Today's review: due ones first, then the new ones. Grade them all.
   await page.click('#review .start');
