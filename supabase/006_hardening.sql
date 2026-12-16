@@ -207,6 +207,12 @@ create index if not exists share_log_idx on public.share_log (owner, at);
 alter table public.share_log enable row level security;   -- no policy: nobody reads it through the API
 revoke all on public.share_log from anon, authenticated;
 
+-- The widest audience a record has had so far (0 none, 1 friends, 2 public): only a wider one than
+-- that lifts it again, so friends -> private -> friends a day later stays where it was.
+alter table public.items add column if not exists shared_rank smallint not null default 0;
+update public.items set shared_rank = case visibility when 'public' then 2 when 'friends' then 1 else 0 end
+  where shared_rank = 0 and visibility <> 'private';
+
 -- Replaces 005's version. security definer: reads the share log and the stored row.
 create or replace function public.items_share()
 returns trigger
@@ -216,10 +222,9 @@ set search_path = ''
 as $$
 declare
   wanted   text := new.data ->> 'visibility';
-  prev_vis text := 'private';
   prev_at  timestamptz;
   rank_new int;
-  rank_old int;
+  rank_old int := 0;   -- the widest audience so far
 begin
   new.visibility := case
     when new.type in ('fact', 'quote', 'question') and not new.deleted and wanted in ('friends', 'public') then wanted
@@ -227,21 +232,22 @@ begin
   new.public_data := case when new.visibility = 'private' then null else public.items_public_data(new.data) end;
 
   if tg_op = 'UPDATE' then
-    prev_vis := case when old.deleted then 'private' else old.visibility end;
     prev_at := old.shared_at;
+    rank_old := greatest(old.shared_rank, case when old.deleted then 0 when old.visibility = 'public' then 2 when old.visibility = 'friends' then 1 else 0 end);
   else
-    select case when i.deleted then 'private' else i.visibility end, i.shared_at into prev_vis, prev_at
+    select i.shared_at, i.shared_rank into prev_at, rank_old
       from public.items i where i.owner = new.owner and i.id = new.id;
     if found then
-      -- an upsert of a stored record: the UPDATE pass that follows decides; keep the stored time
+      -- an upsert of a stored record: the UPDATE pass that follows decides; keep the stored values
       new.shared_at := prev_at;
+      new.shared_rank := rank_old;
       return new;
     end if;
-    prev_vis := 'private';
+    rank_old := 0;
   end if;
 
   rank_new := case new.visibility when 'public' then 2 when 'friends' then 1 else 0 end;
-  rank_old := case prev_vis when 'public' then 2 when 'friends' then 1 else 0 end;
+  new.shared_rank := rank_old;   -- raised below only when it is really shared
   if new.visibility = 'private' then
     new.shared_at := prev_at;                       -- kept: sharing again later is not "new"
   elsif prev_at is null or (rank_new > rank_old and prev_at < now() - interval '1 day') then
@@ -259,8 +265,10 @@ begin
     delete from public.share_log where owner = new.owner and at < now() - interval '1 day';
     insert into public.share_log (owner) values (new.owner);
     new.shared_at := clock_timestamp();             -- distinct within one big upsert
+    new.shared_rank := greatest(rank_old, rank_new);
   else
     new.shared_at := prev_at;                       -- whatever the client sent
+    new.shared_rank := greatest(rank_old, rank_new);
   end if;
   return new;
 end;

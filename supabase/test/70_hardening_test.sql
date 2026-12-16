@@ -203,7 +203,10 @@ end $$;
 -- A day later, friends -> public is a wider audience: back to the top, once.
 reset role;
 alter table public.items disable trigger user;
-update public.items set shared_at = now() - interval '2 days', visibility = 'friends', data = data || '{"visibility":"friends"}' where id = 's1';
+-- s1: only ever friends so far; s3: was public, now private; s2: friends, then private.
+update public.items set shared_at = now() - interval '2 days', visibility = 'friends', shared_rank = 1, data = data || '{"visibility":"friends"}' where id = 's1';
+update public.items set shared_at = now() - interval '2 days', visibility = 'private', shared_rank = 2, data = data || '{"visibility":"private"}' where id = 's3';
+update public.items set shared_at = now() - interval '2 days', visibility = 'private', shared_rank = 1, data = data || '{"visibility":"private"}' where id = 's2';
 alter table public.items enable trigger user;
 truncate public.share_log;
 set role authenticated;
@@ -211,7 +214,17 @@ set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
 do $$ begin
   update public.items set data = data || '{"visibility":"public"}', updated = 9 where id = 's1';
   assert (select shared_at from public.items where id = 's1') > now() - interval '1 minute', 'wider audience after a day is new';
+  assert (select shared_rank from public.items where id = 's1') = 2;
+  -- X2: back to an audience it already had is not "new", a day later or not
+  update public.items set data = data || '{"visibility":"friends"}', updated = 9 where id = 's3';
+  assert (select shared_at from public.items where id = 's3') < now() - interval '1 day', 'public -> private -> friends lifted s3';
+  update public.items set data = data || '{"visibility":"friends"}', updated = 9 where id = 's2';
+  assert (select shared_at from public.items where id = 's2') < now() - interval '1 day', 'friends -> private -> friends lifted s2';
+  update public.items set data = data || '{"visibility":"public"}', updated = 10 where id = 's2';
+  assert (select shared_at from public.items where id = 's2') > now() - interval '1 minute', 'friends -> public is wider';
 end $$;
+reset role;
+do $$ begin assert (select count(*) from public.share_log) = 2, 'only real widenings are counted'; end $$;
 
 -- ---------- Keyset paging: 40 records shared in one statement ----------
 reset role;
