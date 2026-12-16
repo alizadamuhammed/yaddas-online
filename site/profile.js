@@ -82,14 +82,14 @@ function renderOwnProfile() {
 function profileErrorText(err) {
   const msg = String(err?.message || err || '');
   if (!navigator.onLine || /failed to fetch|networkerror|load failed/i.test(msg)) return 'İnternet bağlantısı yoxdur. Profil dəyişmədi.';
-  if (err?.code === '23505' && (err?.hint === 'username_reserved' || /recently/.test(msg))) return 'Bu ad yaxınlarda başqasında olub: 30 gün yalnız əvvəlki sahibi götürə bilər. Başqasını seçin.';
-  if (err?.code === 'P0001' && (err?.hint === 'username_change_limit' || /username changes/.test(msg))) return 'İstifadəçi adını son 30 gündə çox dəyişmisiniz. Bir az sonra yenidən cəhd edin.';
-  if (err?.code === '23505') return 'Bu istifadəçi adı artıq tutulub. Başqasını seçin.';
+  if (err?.code === '23505' && (err?.hint === 'username_reserved' || /recently/.test(msg))) return 'Bu ad yaxınlarda başqasında olub: 30 gün yalnız əvvəlki sahibi götürə bilər. Başqasını seç.';
+  if (err?.code === 'P0001' && (err?.hint === 'username_change_limit' || /username changes/.test(msg))) return 'İstifadəçi adını son 30 gündə çox dəyişmisən. Bir az sonra yenidən cəhd et.';
+  if (err?.code === '23505') return 'Bu istifadəçi adı artıq tutulub. Başqasını seç.';
   if (err?.code === '23514' && /username/.test(msg)) return 'İstifadəçi adı 3–20 simvol olmalıdır: kiçik latın hərfləri, rəqəm və _.';
   if (err?.code === '23514' && /display_name/.test(msg)) return 'Görünən ad ən çox 50 simvol ola bilər, sətir keçidi və görünməz simvollar olmadan.';
   if (err?.code === '23514' && /avatar/.test(msg)) return 'Şəklin yolu qəbul olunmadı (supabase/003_profiles.sql işlədilməyib?).';
   if (err?.code === '42703' || err?.code === '42883' || err?.code === 'PGRST202') return 'Bazada profil hissəsi yoxdur (supabase/003_profiles.sql işlədilməyib).';
-  if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: yenidən daxil olun.';
+  if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: yenidən daxil ol.';
   return 'Xəta: ' + (msg || 'naməlum');
 }
 
@@ -137,7 +137,7 @@ const cleanDisplayName = s => s.replace(INVISIBLE_RE, '').replace(/\s+/g, ' ').t
 
 $('#acc-save-profile').addEventListener('click', async () => {
   const p = account.profile;
-  if (!sb || !account.user || !p || p.loading) { accMsg('Profil hələ yüklənməyib. Bir az sonra yenidən cəhd edin.'); return; }
+  if (!sb || !account.user || !p || p.loading) { accMsg('Profil hələ yüklənməyib. Bir az sonra yenidən cəhd et.'); return; }
   const username = unameInput.value.trim().toLowerCase();
   // Invisible characters (zero-width, direction marks…) would let a name look like someone else's.
   const display = cleanDisplayName(displayInput.value);

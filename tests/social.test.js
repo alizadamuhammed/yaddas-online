@@ -28,12 +28,12 @@ test('menyu: hesabsız köhnə "Dostların qeydləri" yerində qalır; hesabla "
   let ids = await menuIds(D.page);
   assert.ok(!ids.includes('btn-social'));
   assert.ok(ids.indexOf('btn-friends') < ids.indexOf('btn-account-menu'));
-  assert.equal(await D.page.textContent('#btn-friends-label'), 'Dostların qeydləri');
+  assert.equal(await D.page.textContent('#btn-friends-label'), 'GitHub ilə dostlar (köhnə üsul)');
   await signIn(D.page, 'a@example.com');
   ids = await menuIds(D.page);
   assert.ok(ids.indexOf('btn-social') < ids.indexOf('btn-account-menu'), ids.join(','));
   assert.equal(ids.at(-1), 'btn-friends', ids.join(','));
-  assert.match(await D.page.textContent('#btn-friends-label'), /Köhnə üsul \(GitHub token\)/);
+  assert.equal(await D.page.textContent('#btn-friends-label'), 'GitHub ilə dostlar (köhnə üsul)');
   // The old way still opens from the new window.
   await openSocial(D.page);
   await D.page.click('#social-old');
@@ -43,7 +43,7 @@ test('menyu: hesabsız köhnə "Dostların qeydləri" yerində qalır; hesabla "
   ids = await menuIds(D.page);
   assert.ok(!ids.includes('btn-social'));
   assert.ok(ids.indexOf('btn-friends') < ids.indexOf('btn-account-menu'));
-  assert.equal(await D.page.textContent('#btn-friends-label'), 'Dostların qeydləri');
+  assert.equal(await D.page.textContent('#btn-friends-label'), 'GitHub ilə dostlar (köhnə üsul)');
   assert.deepEqual(D.errors, []);
   await D.ctx.close();
 });
@@ -131,7 +131,7 @@ test('imtina, ləğv, qarşılıqlı sorğu, "_" axtarışda hərfi, 004 yoxdurs
   supa.state.friendLimit = 0;   // any send fails like the 51st
   await search(A.page, 'bahr');
   await A.page.click('#social-results button:has-text("Sorğu göndər")');
-  await A.page.locator('#social-msg', { hasText: 'Cavab gözləyən sorğularınız çoxdur' }).waitFor();
+  await A.page.locator('#social-msg', { hasText: 'Cavab gözləyən sorğuların çoxdur' }).waitFor();
   assert.deepEqual([...A.errors, ...B.errors], []);
   await A.ctx.close(); await B.ctx.close();
 });

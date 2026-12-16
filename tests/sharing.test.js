@@ -110,7 +110,7 @@ test('paylaşma: dost "Dostlar"ı və "Hamı"nı görür, kənar yalnız "Hamı"
   await signIn(C.page, 'c@example.com');
   await openFeed(C.page);
   assert.deepEqual(await feedTexts(C.page), []);
-  assert.match(await C.page.textContent('#feed-msg'), /dostunuz yoxdur/);
+  assert.match(await C.page.textContent('#feed-msg'), /dostun yoxdur/);
   await chip(C.page, '[data-fscope=public]');
   assert.deepEqual(await feedTexts(C.page), ['Hamıya fakt']);
   // Someone else's private picture is not served to C.

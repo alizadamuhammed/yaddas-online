@@ -50,7 +50,8 @@ async function fill(page, { username, email, password }) {
 test('açar boşdursa: "hələ qoşulmayıb", kitabxana yüklənmir, Supabase-ə sorğu yoxdur', async () => {
   const { ctx, page, errors, supa, libRequests } = await open({ key: '' });
   await openAccount(page);
-  await assert.doesNotReject(page.getByText('Online hesab hələ qoşulmayıb.').waitFor());
+  await assert.doesNotReject(page.getByText('Onlayn hesab hələ qoşulmayıb.').waitFor());
+  assert.equal(await page.textContent('#account-menu-label'), 'Hesab (tezliklə)');
   assert.equal(await page.locator('#acc-submit').isVisible(), false);
   assert.equal(await page.locator('#account-form [name=email]').isVisible(), false);
   assert.equal(await page.locator('#btn-account').isVisible(), false);
@@ -89,7 +90,7 @@ test('qeydiyyat (email təsdiqi tələb olunur): izah, sonra təsdiqsiz giriş x
   assert.equal(await page.locator('#acc-title').textContent(), 'Hesaba giriş');
   assert.equal(await page.locator('#btn-account').isVisible(), false);
   await fill(page, { password: 'secret1' });
-  await assert.doesNotReject(msg(page).filter({ hasText: 'Email hələ təsdiqlənməyib' }).waitFor());
+  await assert.doesNotReject(msg(page).filter({ hasText: 'E-poçt hələ təsdiqlənməyib' }).waitFor());
   assert.deepEqual(errors.filter(e => !e.includes('400')), []);
   await ctx.close();
 });
@@ -101,7 +102,7 @@ test('mövcud email ilə qeydiyyat: "artıq hesab var" (hər iki server rejimind
     await openAccount(page);
     await page.click('#account-form [data-mode=signup]');
     await fill(page, { username: 'yeni_ad', email: 'x@example.com', password: 'secret2' });
-    await assert.doesNotReject(msg(page).filter({ hasText: 'Bu email ilə artıq hesab var' }).waitFor(), 'confirmEmails=' + confirmEmails);
+    await assert.doesNotReject(msg(page).filter({ hasText: 'Bu e-poçt ilə artıq hesab var' }).waitFor(), 'confirmEmails=' + confirmEmails);
     await ctx.close();
   }
 });
@@ -112,14 +113,14 @@ test('giriş: yanlış parol, düzgün parol, səhifə yenilənəndə qalır, ç
   assert.deepEqual(libRequests, [], 'library loads only when needed');
   await openAccount(page);
   await fill(page, { email: 'b@example.com', password: 'wrong-pass' });
-  await assert.doesNotReject(msg(page).filter({ hasText: 'Email və ya parol yanlışdır.' }).waitFor());
+  await assert.doesNotReject(msg(page).filter({ hasText: 'E-poçt və ya parol yanlışdır.' }).waitFor());
   await fill(page, { password: 'right-pass' });
   await page.locator('#btn-account').waitFor({ state: 'visible' });
   // Name comes from the profiles table, not only from sign-up metadata.
   await assert.doesNotReject(page.locator('#btn-account', { hasText: 'bahar' }).waitFor());
-  await assert.doesNotReject(msg(page).filter({ hasText: 'Daxil oldunuz.' }).waitFor());
+  await assert.doesNotReject(msg(page).filter({ hasText: 'Daxil oldun.' }).waitFor());
   await page.waitForTimeout(200);   // later auth events must not wipe the message
-  assert.equal(await msg(page).textContent(), 'Daxil oldunuz.');
+  assert.equal(await msg(page).textContent(), 'Daxil oldun.');
   assert.equal(await page.locator('#account-name').textContent(), 'bahar');
 
   await page.reload();
@@ -172,7 +173,7 @@ test('forma yoxlamaları və internet xətası', async () => {
   const { ctx, page } = await open({ supa });
   await openAccount(page);
   await fill(page, { email: 'not-an-email', password: 'secret1' });
-  assert.equal(await msg(page).textContent(), 'Email ünvanını düzgün yazın.');
+  assert.equal(await msg(page).textContent(), 'E-poçt ünvanını düzgün yaz.');
   await fill(page, { email: 'a@example.com', password: '123' });
   assert.equal(await msg(page).textContent(), 'Parol ən azı 6 simvol olmalıdır.');
   await page.click('#account-form [data-mode=signup]');

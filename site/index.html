@@ -126,9 +126,9 @@
         <label class="menu-item filebtn" id="pack-label"><span class="mi">📦</span><span>Kart paketi aç</span>
           <input type="file" id="file-pack" accept="application/json,.json" hidden></label>
         <button class="menu-item" id="btn-feed" hidden><span class="mi">🌐</span><span>Lent</span><span class="badge soft" id="count-feed"></span></button>
-        <button class="menu-item" id="btn-social" hidden><span class="mi">👥</span><span>Dostlar</span><span class="badge soft" id="count-social"></span></button>
-        <button class="menu-item" id="btn-friends"><span class="mi">👥</span><span id="btn-friends-label">Dostların qeydləri</span><span class="badge soft" id="count-friends"></span></button>
-        <button class="menu-item" id="btn-account-menu"><span class="mi">👤</span><span>Hesab</span><span class="count" id="account-name"></span></button>
+        <button class="menu-item" id="btn-social" hidden><span class="mi">🤝</span><span>Dostlar</span><span class="badge soft" id="count-social"></span></button>
+        <button class="menu-item" id="btn-friends"><span class="mi">🔑</span><span id="btn-friends-label">GitHub ilə dostlar (köhnə üsul)</span><span class="badge soft" id="count-friends"></span></button>
+        <button class="menu-item" id="btn-account-menu"><span class="mi">👤</span><span id="account-menu-label">Hesab</span><span class="count" id="account-name"></span></button>
         <button class="menu-item" data-go="settings" id="btn-settings"><span class="mi">⚙</span><span>Ayarlar, sinxronizasiya, yedək</span></button>
       </div>
     </div>
@@ -193,7 +193,7 @@
       <label class="vis-field" data-vis hidden>Kim görə bilər
         <select name="visibility">
           <option value="private">🔒 Yalnız mən</option>
-          <option value="friends">👥 Dostlar</option>
+          <option value="friends">👥 Yalnız dostlar</option>
           <option value="public">🌍 Hamı</option>
         </select>
       </label>
@@ -251,7 +251,7 @@
       <label class="vis-field" data-vis hidden>Kim görə bilər
         <select name="visibility">
           <option value="private">🔒 Yalnız mən</option>
-          <option value="friends">👥 Dostlar</option>
+          <option value="friends">👥 Yalnız dostlar</option>
           <option value="public">🌍 Hamı</option>
         </select>
       </label>
@@ -451,7 +451,7 @@
   <!-- Friends' notes (read-only, from their own repos) -->
   <dialog id="friends-dialog">
     <div class="view-head pick-head">
-      <div class="pick-title"><b>Dostların qeydləri</b><span id="friends-stat" class="muted"></span></div>
+      <div class="pick-title"><b>🔑 GitHub ilə dostlar</b><span id="friends-stat" class="muted"></span></div>
       <span class="spacer"></span>
       <button type="button" id="friends-refresh" class="icon-btn" aria-label="Yenilə" title="Yenilə">↻</button>
       <button type="button" id="friends-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
@@ -481,11 +481,11 @@
         <div class="muted friends-howto">
           <p><b>Dost nə etməlidir:</b></p>
           <ol>
-            <li>Bu saytı açsın, öz GitHub hesabında <b>private</b> repo (məs. <code>yaddas-data</code>) yaradıb Ayarlardan qoşsun. Onun qeydləri onun öz reposunda olacaq, sizinkilərlə qarışmayacaq.</li>
+            <li>Bu saytı açsın, öz GitHub hesabında <b>private</b> repo (məs. <code>yaddas-data</code>) yaradıb Ayarlardan qoşsun. Onun qeydləri onun öz reposunda olacaq, səninkilərlə qarışmayacaq.</li>
             <li>GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token: yalnız həmin repo, <b>Contents: Read-only</b>.</li>
-            <li>Repo adını və bu yeni tokeni sizə göndərsin. (Bu token ilə yalnız oxumaq olar, heç nəyi dəyişmək olmaz. İstəsə istənilən vaxt silə bilər.)</li>
+            <li>Repo adını və bu yeni tokeni sənə göndərsin. (Bu token ilə yalnız oxumaq olar, heç nəyi dəyişmək olmaz. İstəsə istənilən vaxt silə bilər.)</li>
           </ol>
-          <p>Siz də öz qeydlərinizi dosta göstərmək istəsəniz, eyni qaydada özünüz üçün yalnız oxumaq icazəli ikinci token yaradıb ona göndərin. Sinxronizasiya üçün istifadə etdiyiniz tokeni heç kimə verməyin.</p>
+          <p>Sən də öz qeydlərini dosta göstərmək istəsən, eyni qaydada özün üçün yalnız oxumaq icazəli ikinci token yaradıb ona göndər. Diqqət: bu token reponun hamısını, “🔒 Yalnız mən” qeydləri də daxil, oxumağa imkan verir. Sinxronizasiya üçün istifadə etdiyin tokeni heç kimə vermə.</p>
         </div>
       </details>
     </div>
@@ -499,10 +499,14 @@
       <button type="button" id="feed-refresh" class="icon-btn" aria-label="Yenilə" title="Yenilə">↻</button>
       <button type="button" id="feed-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
     </div>
-    <div class="pick-tools">
-      <button type="button" class="chip" data-fscope="friends">👥 Dostlar</button>
-      <button type="button" class="chip" data-fscope="public">🌍 Hamı</button>
-      <button type="button" class="chip" data-ftype2="all">Hamısı</button>
+    <div class="pick-tools feed-tools">
+      <div class="seg" role="group" aria-label="Kimin paylaşdıqları">
+        <button type="button" data-fscope="friends">🤝 Dostlarım</button>
+        <button type="button" data-fscope="public">🌍 Hamı</button>
+      </div>
+    </div>
+    <div class="pick-tools" role="group" aria-label="Növ">
+      <button type="button" class="chip" data-ftype2="all">Hər növ</button>
       <button type="button" class="chip" data-ftype2="fact">Faktlar</button>
       <button type="button" class="chip" data-ftype2="quote">Materiallar</button>
       <button type="button" class="chip" data-ftype2="question">Suallar</button>
@@ -518,7 +522,7 @@
   <!-- Friends with an online account (stage 4) -->
   <dialog id="social-dialog">
     <div class="view-head pick-head">
-      <div class="pick-title"><b>Dostlar</b></div>
+      <div class="pick-title"><b>🤝 Dostlar</b></div>
       <span class="spacer"></span>
       <button type="button" id="social-refresh" class="icon-btn" aria-label="Yenilə" title="Yenilə">↻</button>
       <button type="button" id="social-close" class="icon-btn" aria-label="Bağla" title="Bağla">✕</button>
@@ -530,12 +534,12 @@
       <div id="social-results" class="social-list"></div>
       <p id="social-msg" class="msg" role="status"></p>
       <section id="social-in-box" hidden><h3 class="set-h">Gələn sorğular</h3><div id="social-in" class="social-list"></div></section>
-      <section id="social-out-box" hidden><h3 class="set-h">Göndərdiyiniz sorğular</h3><div id="social-out" class="social-list"></div></section>
-      <section><h3 class="set-h">Dostlarınız <span id="social-count" class="muted"></span></h3>
+      <section id="social-out-box" hidden><h3 class="set-h">Göndərdiyin sorğular</h3><div id="social-out" class="social-list"></div></section>
+      <section><h3 class="set-h">Dostların <span id="social-count" class="muted"></span></h3>
         <div id="social-friends" class="social-list"></div>
-        <p id="social-empty" class="muted" hidden>Hələ dostunuz yoxdur. Yuxarıda istifadəçi adı ilə axtarıb sorğu göndərin.</p>
+        <p id="social-empty" class="muted" hidden>Hələ dostun yoxdur. Yuxarıda istifadəçi adı ilə axtar və sorğu göndər.</p>
       </section>
-      <p class="muted small-note social-old"><button type="button" id="social-old" class="link">Köhnə üsul: GitHub tokeni ilə dostların qeydləri →</button></p>
+      <p class="muted small-note social-old"><button type="button" id="social-old" class="link">🔑 GitHub ilə dostlar (köhnə üsul) →</button></p>
     </div>
   </dialog>
 
@@ -578,27 +582,27 @@
     <form id="account-form" novalidate>
       <h2 id="acc-title">Hesab</h2>
       <div data-acc="off">
-        <p><b>Online hesab hələ qoşulmayıb.</b></p>
-        <p class="muted">Tezliklə burada hesab açıb qeydlərinizi bütün cihazlarda saxlaya və dostlarla paylaşa biləcəksiniz.
+        <p><b>Onlayn hesab hələ qoşulmayıb.</b></p>
+        <p class="muted">Tezliklə burada hesab açıb qeydlərini bütün cihazlarda saxlaya və dostlarla paylaşa biləcəksən.
           İndilik qeydlər bu cihazda (və GitHub sinxronu qoşulubsa, orada) qalır.</p>
       </div>
       <div class="seg" data-acc="signin signup">
         <button type="button" data-mode="signin">Giriş</button>
         <button type="button" data-mode="signup">Qeydiyyat</button>
       </div>
-      <p class="muted" data-acc="reset">Emailinizi yazın: parolu yeniləmək üçün link göndərəcəyik.</p>
-      <p class="muted" data-acc="newpass">Yeni parolu yazın.</p>
+      <p class="muted" data-acc="reset">E-poçtunu yaz: parolu yeniləmək üçün link göndərəcəyik.</p>
+      <p class="muted" data-acc="newpass">Yeni parolu yaz.</p>
       <label data-acc="signup">İstifadəçi adı
         <input name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="məs. aysel_m">
         <span class="muted small-note">3–20 simvol: kiçik latın hərfləri, rəqəm və _</span>
       </label>
-      <label data-acc="signin signup reset">Email
+      <label data-acc="signin signup reset">E-poçt
         <input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false">
       </label>
       <label data-acc="signin signup newpass">Parol
         <input name="password" type="password" autocomplete="current-password" minlength="6">
       </label>
-      <p data-acc="signin"><button type="button" id="acc-forgot" class="link">Parolu unutmusunuz?</button></p>
+      <p data-acc="signin"><button type="button" id="acc-forgot" class="link">Parolu unutmusan?</button></p>
       <p data-acc="reset"><button type="button" id="acc-back" class="link">← Girişə qayıt</button></p>
       <div data-acc="me" class="acc-me">
         <div id="acc-card"></div>
@@ -621,7 +625,7 @@
             <button type="button" id="acc-save-profile" class="primary">Profili yadda saxla</button>
           </div>
         </details>
-        <p><span class="muted">Email:</span> <span id="acc-email"></span></p>
+        <p><span class="muted">E-poçt:</span> <span id="acc-email"></span></p>
         <button type="button" id="acc-move" hidden></button>
       </div>
       <p id="acc-msg" class="msg" role="status"></p>

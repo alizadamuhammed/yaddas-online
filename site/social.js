@@ -16,12 +16,12 @@ function socialErrorText(err) {
   const msg = String(err?.message || err || '');
   if (!navigator.onLine || /failed to fetch|networkerror|load failed/i.test(msg)) return 'İnternet bağlantısı yoxdur.';
   if (err?.code === '42P01' || err?.code === 'PGRST205') return 'Bazada dostluq hissəsi yoxdur (supabase/004_friends.sql işlədilməyib).';
-  if (err?.code === 'P0001' && /today/.test(msg)) return 'Bu gün çox sorğu göndərmisiniz. Sabah yenidən cəhd edin.';
-  if (err?.code === 'P0001' && /pending/.test(msg)) return 'Cavab gözləyən sorğularınız çoxdur (50). Bəzilərini ləğv edin və ya cavab gözləyin.';
-  if (err?.code === 'P0001' && (err?.hint === 'friend_declined_cooldown' || /declined/.test(msg))) return 'Bu istifadəçi sorğunuzu bu yaxınlarda qəbul etməyib. Ona 30 gün yenidən sorğu göndərmək olmur.';
+  if (err?.code === 'P0001' && /today/.test(msg)) return 'Bu gün çox sorğu göndərmisən. Sabah yenidən cəhd et.';
+  if (err?.code === 'P0001' && /pending/.test(msg)) return 'Cavab gözləyən sorğuların çoxdur (50). Bəzilərini ləğv et və ya cavab gözlə.';
+  if (err?.code === 'P0001' && (err?.hint === 'friend_declined_cooldown' || /declined/.test(msg))) return 'Bu istifadəçi sorğunu bu yaxınlarda qəbul etməyib. Ona 30 gün yenidən sorğu göndərmək olmur.';
   if (err?.code === '23505') return 'Bu istifadəçi ilə artıq sorğu və ya dostluq var.';
   if (err?.code === '23503') return 'Bu istifadəçi artıq yoxdur (hesabı silinib).';
-  if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: yenidən daxil olun.';
+  if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: yenidən daxil ol.';
   return 'Xəta: ' + (msg || 'naməlum');
 }
 const socialMsg = (text, ok = false) => { const m = $('#social-msg'); m.textContent = text; m.classList.toggle('ok', ok); };
@@ -125,7 +125,7 @@ async function socialAct(btn, kind, other) {
   const me = account.user?.id;
   if (!sb || !me) return;
   const name = '@' + (social.people.get(other)?.username || '');
-  if (kind === 'end' && !confirm(`${name} ilə dostluq bitirilsin? O, sizin dostlar siyahınızdan çıxacaq (siz də onunkundan).`)) return;
+  if (kind === 'end' && !confirm(`${name} ilə dostluq bitirilsin? O, sənin dostlar siyahından çıxacaq (sən də onunkundan).`)) return;
   btn.disabled = true;
   try {
     let res;
@@ -138,10 +138,10 @@ async function socialAct(btn, kind, other) {
     }
     if (res.error) throw res.error;
     if (kind === 'accept' && !res.data?.length) throw new Error('Sorğu artıq yoxdur (ləğv edilib).');
-    socialMsg({ send: `${name} istifadəçisinə sorğu göndərildi.`, accept: `${name} artıq dostunuzdur.`, remove: '', end: `${name} ilə dostluq bitdi.` }[kind], true);
+    socialMsg({ send: `${name} istifadəçisinə sorğu göndərildi.`, accept: `${name} artıq dostundur.`, remove: '', end: `${name} ilə dostluq bitdi.` }[kind], true);
   } catch (err) {
     // They sent us one meanwhile: say so (the list below now shows it with "Qəbul et").
-    socialMsg(err?.code === '23505' ? `${name} ilə artıq sorğu var: aşağıdakı siyahıya baxın.` : socialErrorText(err));
+    socialMsg(err?.code === '23505' ? `${name} ilə artıq sorğu var: aşağıdakı siyahıya bax.` : socialErrorText(err));
   }
   try { await loadSocial(); } catch { /* the message above says enough */ }
   renderSocial();
@@ -167,7 +167,7 @@ function placeFriendsMenu() {
   const old = $('#btn-friends');
   $('#btn-social').hidden = !on;
   old.classList.toggle('secondary', on);
-  $('#btn-friends-label').textContent = on ? 'Köhnə üsul (GitHub token): dostların qeydləri' : 'Dostların qeydləri';
+  $('#btn-friends-label').textContent = 'GitHub ilə dostlar (köhnə üsul)';
   const list = old.parentElement;
   if (on) list.append(old);
   else list.insertBefore(old, $('#btn-social').nextSibling);

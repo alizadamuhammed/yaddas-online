@@ -166,6 +166,6 @@ test('xəta mətnləri: imtinadan sonra 30 gün, köhnə ad 30 gün, ad dəyişm
   assert.match(t[0], /30 gün/);
   assert.match(t[1], /yaxınlarda başqasında/);
   assert.match(t[2], /artıq tutulub/);
-  assert.match(t[3], /çox dəyişmisiniz/);
+  assert.match(t[3], /çox dəyişmisən/);
   assert.deepEqual(D.errors, []);
 });

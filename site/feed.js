@@ -23,7 +23,7 @@ function feedErrorText(err) {
   if (!navigator.onLine || /failed to fetch|networkerror|load failed/i.test(msg)) return 'İnternet bağlantısı yoxdur.';
   if (err?.code === '42703' && /shared_at/.test(msg)) return 'Bazada paylaşma hissəsi yoxdur (supabase/005_sharing.sql işlədilməyib).';
   if (err?.code === 'PGRST202' || err?.code === '42883' || /feed_page|shared_items/.test(msg)) return 'Bazada lent hissəsi yoxdur (supabase/006_hardening.sql işlədilməyib).';
-  if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: yenidən daxil olun.';
+  if (err?.status === 401 || /jwt/i.test(msg)) return 'Sessiyanın vaxtı bitib: yenidən daxil ol.';
   return 'Xəta: ' + (msg || 'naməlum');
 }
 const feedMsg = text => { $('#feed-msg').textContent = text; };
@@ -65,8 +65,8 @@ async function loadFeed({ reset = false } = {}) {
       const ids = await friendIds().catch(() => null);
       if (!fresh()) return false;
       msg = ids && !ids.length
-        ? 'Hələ dostunuz yoxdur: “👥 Dostlar” pəncərəsində istifadəçi adı ilə tapıb sorğu göndərin. “Hamı” bölməsində hamıya açıq qeydlər var.'
-        : 'Dostlarınız hələ heç nə paylaşmayıb.';
+        ? 'Hələ dostun yoxdur: “🤝 Dostlar” pəncərəsində istifadəçi adı ilə tap və sorğu göndər. “Hamı” bölməsində hamıya açıq qeydlər var.'
+        : 'Dostların hələ heç nə paylaşmayıb.';
     } else if (!feed.rows.length) msg = 'Hələ heç kim hamıya açıq qeyd paylaşmayıb.';
     feedMsg(msg);
     return true;
@@ -114,6 +114,27 @@ async function feedImageBlob(owner, path) {
   return res.blob();
 }
 
+// "bu gün", "dünən", otherwise "15 dekabr" (the year only when it is not this year).
+function feedDate(iso) {
+  const t = Date.parse(iso);
+  if (!t) return '';
+  const day = d => new Date(d).toDateString();
+  if (day(t) === day(Date.now())) return 'bu gün';
+  if (day(t) === day(Date.now() - 864e5)) return 'dünən';
+  return azDate(t);
+}
+
+// Answers stay hidden until tapped, like in my own lists: a quiz player reads the question first.
+const feedRevealed = new Set();   // 'owner|id'
+function answerSpoiler(r, label, show) {
+  const key = r.owner + '|' + r.id;
+  if (feedRevealed.has(key)) return show();
+  const btn = el('button', { type: 'button', className: 'hidden-answer feed-spoiler', title: 'Cavabı görmək üçün toxun' }, label);
+  btn.style.letterSpacing = 'normal';   // the list's "• • •" style is spaced out for dots, not words
+  btn.onclick = () => { feedRevealed.add(key); btn.replaceWith(...[].concat(show())); };
+  return btn;
+}
+
 function feedCard(r) {
   const it = r.data;   // already cleaned by sharedRecord()
   const author = social.people.get(r.owner) || { id: r.owner, username: '…' };
@@ -125,12 +146,17 @@ function feedCard(r) {
     el('div', { className: 'friend-meta' },
       isNew ? el('span', { className: 'friend-new' }, 'Yeni') : null,
       el('span', { className: 'muted' }, TYPE_LABEL[r.type] || ''),
-      el('span', { className: 'muted', title: 'Paylaşılıb' }, r.shared_at ? new Date(r.shared_at).toLocaleDateString('az') : ''))));
-  const title = r.type === 'question' ? (it.qtype === 'xemse' ? `Xəmsə: ${it.theme || ''}` : it.answer) : it.answer;
-  if (title) card.append(el('h3', { className: 'pick-answer' }, title));
-  if (it.text) card.append(el('p', { className: 'pick-text' }, it.text));
+      el('span', { className: 'muted', title: r.shared_at ? 'Paylaşılıb: ' + new Date(r.shared_at).toLocaleString() : '' }, feedDate(r.shared_at)))));
+  // The question (or fact) first; its answer under it, hidden.
   if (r.type === 'question' && it.qtype === 'xemse') {
-    for (const row of it.rows || []) if (row.q) card.append(el('p', { className: 'pick-text' }, `${row.p}. ${row.q}${row.a ? ' — ' + row.a : ''}`));
+    card.append(el('h3', { className: 'pick-answer' }, `Xəmsə: ${it.theme || ''}`));
+    const rows = (it.rows || []).filter(row => row.q);
+    for (const row of rows) card.append(el('p', { className: 'pick-text' }, `${row.p ? row.p + '. ' : ''}${row.q}`));
+    if (rows.some(row => row.a)) card.append(answerSpoiler(r, 'Cavablar · toxun',
+      () => el('div', { className: 'feed-answers' }, ...rows.filter(row => row.a).map(row => el('p', { className: 'pick-answer-line' }, `${row.p ? row.p + '. ' : ''}${row.a}`)))));
+  } else {
+    if (it.text) card.append(el('p', { className: 'pick-text' }, it.text));
+    if (it.answer) card.append(answerSpoiler(r, 'Cavab · toxun', () => el('h3', { className: 'pick-answer' }, it.answer)));
   }
   if (it.note) card.append(el('p', { className: 'note' }, it.note));   // only when its author shared it
   if (it.images?.length) {
@@ -175,7 +201,7 @@ function renderFeed() {
 async function copyFromFeed(r, btn) {
   // A friends-only record goes into my notes, and from there to my GitHub repo if sync is on.
   if (r.visibility === 'friends' && typeof syncCfg !== 'undefined' && syncCfg
-    && !confirm('Bu qeyd yalnız dostlar üçün paylaşılıb. Sizdə GitHub sinxronu açıqdır: surət (şəkilləri ilə) GitHub reponuza da yazılacaq. Repo açıqdırsa, onu hamı görə bilər. Əlavə edilsin?')) return;
+    && !confirm('Bu qeyd yalnız dostlar üçün paylaşılıb. Səndə GitHub sinxronu açıqdır: surət (şəkilləri ilə) GitHub repona da yazılacaq. Repo açıqdırsa, onu hamı görə bilər. Əlavə edilsin?')) return;
   btn.disabled = true;
   btn.textContent = 'Əlavə olunur…';
   try {
@@ -276,6 +302,7 @@ accountListeners.push(({ user }) => {
     feed = { ...feed, uid, rows: [], more: false, q: '', loading: false, newSince: {} };
     $('#feed-q').value = '';
     clearFeedImages();
+    feedRevealed.clear();
     if (feedDialog.open) feedDialog.close();
   }
   updateFeedBadge();

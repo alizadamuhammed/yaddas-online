@@ -90,7 +90,7 @@ function nameNote() {
   const asked = account.user?.user_metadata?.username;
   const real = account.profile?.username;
   if (!asked || !real || account.profile.loading || asked === real) return '';
-  return `“${asked}” adı artıq tutulmuşdu, sizin istifadəçi adınız “${real}” oldu. Onu aşağıda, “Profili redaktə et” bölməsində dəyişə bilərsiniz.`;
+  return `“${asked}” adı artıq tutulmuşdu, sənin istifadəçi adın “${real}” oldu. Onu aşağıda, “Profili redaktə et” bölməsində dəyişə bilərsən.`;
 }
 
 function renderAccount() {
@@ -105,21 +105,21 @@ function renderAccount() {
 
 // ---------- Error messages in Azerbaijani ----------
 const AUTH_ERRORS = {
-  invalid_credentials: 'Email və ya parol yanlışdır.',
-  email_not_confirmed: 'Email hələ təsdiqlənməyib. Poçtunuzdakı təsdiq linkinə basın (spam qovluğuna da baxın), sonra yenidən daxil olun.',
-  user_already_exists: 'Bu email ilə artıq hesab var. “Giriş”ə keçin və ya parolu bərpa edin.',
-  email_exists: 'Bu email ilə artıq hesab var. “Giriş”ə keçin və ya parolu bərpa edin.',
+  invalid_credentials: 'E-poçt və ya parol yanlışdır.',
+  email_not_confirmed: 'E-poçt hələ təsdiqlənməyib. Poçtundakı təsdiq linkinə bas (spam qovluğuna da bax), sonra yenidən daxil ol.',
+  user_already_exists: 'Bu e-poçt ilə artıq hesab var. “Giriş”ə keç və ya parolu bərpa et.',
+  email_exists: 'Bu e-poçt ilə artıq hesab var. “Giriş”ə keç və ya parolu bərpa et.',
   weak_password: 'Parol çox zəifdir: ən azı 6 simvol olsun, hərf və rəqəm qarışıq olsa daha yaxşıdır.',
   same_password: 'Yeni parol köhnəsi ilə eynidir.',
-  email_address_invalid: 'Bu email ünvanı qəbul olunmadı. Düzgün yazıldığını yoxlayın.',
-  validation_failed: 'Məlumat düzgün deyil. Email və parolu yoxlayın.',
+  email_address_invalid: 'Bu e-poçt ünvanı qəbul olunmadı. Düzgün yazıldığını yoxla.',
+  validation_failed: 'Məlumat düzgün deyil. E-poçtu və parolu yoxla.',
   signup_disabled: 'Yeni qeydiyyat hazırda bağlıdır.',
-  email_provider_disabled: 'Email ilə qeydiyyat hazırda bağlıdır.',
-  over_email_send_rate_limit: 'Çox tez-tez məktub istənildi. Bir neçə dəqiqə gözləyib yenidən cəhd edin.',
-  over_request_rate_limit: 'Çox sayda cəhd oldu. Bir az gözləyib yenidən cəhd edin.',
+  email_provider_disabled: 'E-poçt ilə qeydiyyat hazırda bağlıdır.',
+  over_email_send_rate_limit: 'Çox tez-tez məktub istənildi. Bir neçə dəqiqə gözləyib yenidən cəhd et.',
+  over_request_rate_limit: 'Çox sayda cəhd oldu. Bir az gözləyib yenidən cəhd et.',
   user_not_found: 'Belə istifadəçi tapılmadı.',
-  session_not_found: 'Sessiyanın vaxtı bitib. Yenidən daxil olun.',
-  unexpected_failure: 'Serverdə gözlənilməz xəta oldu. Bir az sonra yenidən cəhd edin.',
+  session_not_found: 'Sessiyanın vaxtı bitib. Yenidən daxil ol.',
+  unexpected_failure: 'Serverdə gözlənilməz xəta oldu. Bir az sonra yenidən cəhd et.',
 };
 // Older servers send no code: match on the English message instead.
 const AUTH_MESSAGES = [
@@ -181,6 +181,11 @@ async function openAccount(mode) {
 }
 
 $('#btn-account-menu').addEventListener('click', () => openAccount());
+// Not connected yet: say so in the menu itself (the window only explains it).
+if (!onlineEnabled) {
+  $('#account-menu-label').textContent = 'Hesab (tezliklə)';
+  $('#btn-account-menu').classList.add('secondary');
+}
 $('#btn-account').addEventListener('click', () => openAccount());
 $('#acc-close').addEventListener('click', () => accDialog.close());
 accForm.querySelectorAll('.seg [data-mode]').forEach(b => b.addEventListener('click', () => setAccMode(b.dataset.mode)));
@@ -200,7 +205,7 @@ accForm.addEventListener('submit', async e => {
   const email = accForm.email.value.trim();
   const password = accForm.password.value;
   const username = accForm.username.value.trim().toLowerCase();
-  if (accMode !== 'newpass' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { accMsg('Email ünvanını düzgün yazın.'); return; }
+  if (accMode !== 'newpass' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { accMsg('E-poçt ünvanını düzgün yaz.'); return; }
   if (accMode === 'signup' && !USERNAME_RE.test(username)) { accMsg('İstifadəçi adı 3–20 simvol olmalıdır: kiçik latın hərfləri, rəqəm və _.'); return; }
   if (accMode !== 'reset' && password.length < 6) { accMsg('Parol ən azı 6 simvol olmalıdır.'); return; }
 
@@ -214,7 +219,7 @@ accForm.addEventListener('submit', async e => {
       if (error) throw error;
       accForm.password.value = '';
       setAccMode('me');
-      accMsg('Daxil oldunuz.', true);
+      accMsg('Daxil oldun.', true);
     } else if (accMode === 'signup') {
       const { data, error } = await sb.auth.signUp({
         email, password,
@@ -227,15 +232,15 @@ accForm.addEventListener('submit', async e => {
       if (!data.session) {
         setAccMode('signin');
         accForm.email.value = email;
-        accMsg(`Təsdiq məktubu ${email} ünvanına göndərildi. Məktubdakı linkə basın (spam qovluğuna da baxın), sonra burada daxil olun.`, true);
+        accMsg(`Təsdiq məktubu ${email} ünvanına göndərildi. Məktubdakı linkə bas (spam qovluğuna da bax), sonra burada daxil ol.`, true);
       } else {
         setAccMode('me');
-        accMsg('Hesab yaradıldı, daxil oldunuz.', true);
+        accMsg('Hesab yaradıldı, daxil oldun.', true);
       }
     } else if (accMode === 'reset') {
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
       if (error) throw error;
-      accMsg('Bu email ilə hesab varsa, parolu yeniləmək üçün link göndərildi. Linkə basanda bu sayt açılacaq və yeni parol soruşulacaq.', true);
+      accMsg('Bu e-poçt ilə hesab varsa, parolu yeniləmək üçün link göndərildi. Linkə basanda bu sayt açılacaq və yeni parol soruşulacaq.', true);
     } else if (accMode === 'newpass') {
       const { error } = await sb.auth.updateUser({ password });
       if (error) throw error;
@@ -261,15 +266,15 @@ $('#acc-signout').addEventListener('click', async () => {
 
 // A link from an email that failed (expired, already used): explain it and clean the address bar.
 const LINK_ERRORS = {
-  otp_expired: 'Emaildəki linkin vaxtı bitib və ya o artıq istifadə olunub. Yenidən daxil olun; parolu bərpa edirdinizsə, yeni link istəyin.',
-  access_denied: 'Emaildəki link qəbul olunmadı. Yenidən cəhd edin.',
+  otp_expired: 'E-poçtdakı linkin vaxtı bitib və ya o artıq istifadə olunub. Yenidən daxil ol; parolu bərpa edirdinsə, yeni link istə.',
+  access_denied: 'E-poçtdakı link qəbul olunmadı. Yenidən cəhd et.',
 };
 function handleLinkError() {
   const params = new URLSearchParams(location.hash.slice(1) + '&' + location.search.slice(1));
   if (!params.has('error_description') && !params.has('error_code')) return false;
   const code = params.get('error_code') || params.get('error');
   history.replaceState(history.state, '', location.pathname);
-  const text = LINK_ERRORS[code] || `Emaildəki link işləmədi: ${params.get('error_description') || code}`;
+  const text = LINK_ERRORS[code] || `E-poçtdakı link işləmədi: ${params.get('error_description') || code}`;
   openAccount('signin').then(() => accMsg(text));
   return true;
 }

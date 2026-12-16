@@ -171,8 +171,8 @@ function renderFriends() {
   const list = $('#friends-list');
   if (!friends.length) {
     list.replaceChildren(el('div', { className: 'friends-empty' },
-      el('p', {}, 'Hələ dost əlavə etməmisiniz.'),
-      el('p', { className: 'muted' }, 'Dostunuz da bu saytı açıb öz reposunu qoşmalıdır. Sonra sizə repo adını və yalnız oxumaq icazəli token göndərsin. Necə edəcəyi aşağıdakı "Dost əlavə et" bölməsində yazılıb.')));
+      el('p', {}, 'Hələ dost əlavə etməmisən.'),
+      el('p', { className: 'muted' }, 'Dostun da bu saytı açıb öz reposunu qoşmalıdır. Sonra sənə repo adını və yalnız oxumaq icazəli token göndərsin. Necə edəcəyi aşağıdakı "Dost əlavə et" bölməsində yazılıb.')));
     return;
   }
   const words = fold(fview.q).split(/\s+/).filter(Boolean);
@@ -202,7 +202,7 @@ function renderFriendSettings() {
     el('span', {}, el('b', {}, f.name), ' ', el('span', { className: 'muted' }, f.repo)),
     el('button', {
       type: 'button', className: 'small danger', onclick: () => {
-        if (!confirm(`${f.name} silinsin? (Onun qeydləri sizdə görünməyəcək.)`)) return;
+        if (!confirm(`${f.name} silinsin? (Onun qeydləri səndə görünməyəcək.)`)) return;
         friends.splice(i, 1); saveFriends(); friendData.delete(f.repo);
         renderFriendSettings(); renderFriends(); updateFriendsBadge();
       },
@@ -241,9 +241,9 @@ $('#friend-form').addEventListener('submit', async e => {
   const repo = form.frepo.value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
   const token = form.ftoken.value.trim();
   const msg = $('#friend-form-msg');
-  if (!name) { msg.textContent = 'Dostun adını yazın.'; return; }
+  if (!name) { msg.textContent = 'Dostun adını yaz.'; return; }
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { msg.textContent = 'Repo “istifadəçi/ad” formatında olmalıdır.'; return; }
-  if (syncCfg && repo.toLowerCase() === syncCfg.repo.toLowerCase()) { msg.textContent = 'Bu sizin öz reponuzdur.'; return; }
+  if (syncCfg && repo.toLowerCase() === syncCfg.repo.toLowerCase()) { msg.textContent = 'Bu sənin öz repondur.'; return; }
   if (friends.some(f => f.repo.toLowerCase() === repo.toLowerCase())) { msg.textContent = 'Bu dost artıq var.'; return; }
   msg.textContent = 'Yoxlanılır…';
   try {
