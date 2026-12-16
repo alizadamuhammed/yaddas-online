@@ -553,3 +553,40 @@ Hər dəyişiklik Playwright ilə 360x740 və 390x844, açıq və tünd temada y
 - Analizin 6-cı (Lent spoileri: cavab sualdan əvvəl) və 7-ci (Dostlar, Lent, köhnə üsul: adlar və keçidlər) bəndləri, Lent filtrləri, tarix formatı, Lentin "Bu gün"də nişanı.
 - Hesab mümkün olmayanda menyudakı "Hesab" bəndi (account.js).
 - P3: redaktoru qısaltmaq (`<details>`), Xəmsə redaktoru, sheet-lərdə yuxarıda ✕.
+
+## 2026-12-16 · Usta · Tənqid 6-ya cavab (SRS birləşməsi, maskAnswer)
+
+### V1: məzmun və təkrar cədvəli ayrıca birləşir
+- Damğalar:
+  - `srs.t`: qiymətləndirmə vaxtı;
+  - `cupdated`: məzmunun damğası, yalnız `srs`-i olan kartda;
+  - `updated`: sinxron üçün versiya, hər zaman ən yenisi.
+  Server və GitHub "yeni `updated` qalib" qaydası ilə işləyir. Ona görə qiymətləndirmə `updated`-i qaldırır (yoxsa sinxron getməzdi), `cupdated`-i isə qaldırmır.
+- `mergeRecord`:
+  - məzmun `contentStamp`-ı böyük olandan götürülür, `srs`/`learn` isə `srs.t`-si böyük olandan;
+  - `misses` iki tərəfin maksimumudur; o biri tərəfdə yeni səhv varsa, `learn = true`.
+  - İki tərəfdən bir şey götürülübsə, yeni versiya yaranır: `updated = max + 1`, `mv` = bu versiya. Bu versiya push olunur və hər yerdə qalib gəlir. İkinci birləşmə heç nə dəyişmir (test var).
+  - Silinmə məzmun sayılır.
+- **Orijinal app (`main`)** bütöv qeydi LWW edir və bu damğaları tanımır. Damğalardan (`cupdated`, `srs.t`, `mv`) yeni `updated` görsək, onu orijinalın yazısı sayırıq, məzmun damğası `updated` olur.
+  - Orijinalda edilən redaktə itmir, bizim cədvəl də qalır. Orijinal köhnə `srs` surətini yazsa, onu `srs.t` tutur.
+  - Orijinal öz tərəfində cədvəli qoruya bilmir: başqa cihazın təkrarı ilə öz redaktəsi toqquşanda bütöv qeyd qalib gəlir. Online tətbiq sinxrondan sonra bunu bərpa edir və birləşmiş versiyanı geri yazır. Orijinal üçün itki yalnız onun bilmədiyi sahələrdədir.
+- Testlər:
+  - `mergeItems` unit (iki cihaz, orijinal, "bilmirəm", silinmə);
+  - saxta Supabase ilə iki real cihaz.
+
+### V2/V3/O3/O4/O5/X4/X5: maskAnswer
+- Şəkilçi yoxlanışı (`ENDING_RE`: cəm, mənsubiyyət, hal, -ki/-dır/-dək): "Nilin", "Ayı", "suyu", "Əlinin" gizlənir, "Romantika", "Almaniya", "Leninqrad", "Hardinq" gizlənmir.
+- k→y, q→ğ; cavabdakı söz şəkilçili olanda da tutulur ("Henri" ← "Henrinin").
+- Tireli sözlər hissə-hissə yoxlanır, bütöv söz gizlənir. "419.99" və "3,14" tək tokendir.
+- Çoxsözlü cavabda qısa söz təkbaşına gizlənir, əgər rəqəmdir və ya cavabda böyük hərflə yazılıb və stop-söz deyil ("Vea", "420").
+- "və" artıq alternativ sayılmır ("və ya" sayılır).
+- Mötərizədəki hissə də gizlənir: orada çox vaxt başqa ad və ya müəllif olur.
+- Real kartlarla test var.
+
+### Qalanlar
+- **Ease:** öyrənmədə (`reps = 0`) dəyişmir. "Bilirdim" +0.05, ən çox 2.5-ə qədər. Lapse gündə bir dəfə −0.2.
+- **Gələcək tarixlər:** `due > now + (ivl + 1) gün` → now; `since` now-a sıxılır, `newToday` yalnız `[bu gün, now + 1 gün]` aralığını sayır. Sinxronda gələn gələcək `updated` sıxılmadı: bu, cloud.js işidir.
+- **"10 dəq" indi həqiqətən 10 dəqiqədir:** `isDueCard` = `due <= now` (gün başlanğıcları da buna uyğundur).
+- Ay və il etiketləri; oxlarda `preventDefault`; Günün faktı `prompt` və maska ayarına əməl edir; "Vaxtı çatanlar (N)" seçilmiş filtrlə sayılır.
+- **Paket:** "↻ Mövcud kartları yenilə (N)". Qeyddə check mətni yoxdursa onu əlavə edir, `fromPack` və `prompt` yazır. Mətn və `srs` dəyişmir.
+- **O7** (`prompt` dost/lent surətində): edilmədi, digər Ustanın sahəsidir (friends.js/006 ağ siyahısı).
