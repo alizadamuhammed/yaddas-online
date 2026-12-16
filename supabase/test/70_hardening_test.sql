@@ -190,15 +190,15 @@ begin
   insert into public.items (id, type, data, updated) values
     ('s2', 'fact', '{"id":"s2","type":"fact","visibility":"public"}', 1),
     ('s3', 'fact', '{"id":"s3","type":"fact","visibility":"public"}', 1);
-  begin
-    insert into public.items (id, type, data, updated) values ('s4', 'fact', '{"id":"s4","type":"fact","visibility":"public"}', 1);
-    raise exception 'FAIL: 4th share this hour';
-  exception when raise_exception then
-    null;
-  end;
-  -- a private record is not limited; editing a shared one is not a new share
-  insert into public.items (id, type, data, updated) values ('s4', 'fact', '{"id":"s4","type":"fact"}', 1);
+  -- the 4th is written, but not shared (no error: that would stop the whole sync)
+  insert into public.items (id, type, data, updated) values ('s4', 'fact', '{"id":"s4","type":"fact","visibility":"public"}', 1);
+  assert (select visibility || '/' || coalesce(shared_at::text, '-') || '/' || coalesce(public_data::text, '-') from public.items where id = 's4') = 'private/-/-',
+    '4th share this hour was shared';
+  -- a stale copy (older `updated`) is skipped by items_touch before it can be logged or checked
+  update public.items set data = '{"id":"s2","type":"fact","tags":"bad","visibility":"public"}', updated = 0 where id = 's2';
+  -- editing a shared one is not a new share
   update public.items set data = data || '{"text":"redaktə"}', updated = 5 where id = 's2';
+  assert (select visibility from public.items where id = 's2') = 'public';
 end $$;
 -- A day later, friends -> public is a wider audience: back to the top, once.
 reset role;
@@ -307,6 +307,109 @@ insert into auth.users (id, email, raw_user_meta_data) values ('dddddddd-0000-00
 do $$ begin
   assert (select username from public.profiles where id = 'dddddddd-0000-0000-0000-000000000004') <> 'aysel', 'sign-up took a reserved name';
 end $$;
+
+-- ---------- Review of 006 (tenqid-7): bulk quota, owner guard, type column, old files ----------
+reset role;
+create or replace function public.limits() returns jsonb language sql stable set search_path = '' as $$
+  select '{"item_bytes":200000,"item_string":50000,"item_tags":100,"item_images":50,"user_items":60,
+           "user_bytes":60000,"user_files":3,"user_file_bytes":1000,"shares_hour":30}'::jsonb $$;
+delete from public.items;
+update public.item_usage set items = 0, bytes = 0;
+set role authenticated;
+set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
+do $$
+declare n int;
+begin
+  -- H1: 500 rows in one statement against a limit of 60
+  begin
+    insert into public.items (id, type, data, updated)
+      select 'b' || g, 'draft', jsonb_build_object('id', 'b' || g, 'type', 'draft'), 1 from generate_series(1, 500) g;
+    raise exception 'FAIL: one statement went over the record quota';
+  exception when program_limit_exceeded then null;
+  end;
+  assert (select count(*) from public.items) = 0;
+  -- bytes: 2 x 40 KB against 60 KB in one statement
+  begin
+    insert into public.items (id, type, data, updated)
+      select 'y' || g, 'draft', jsonb_build_object('id', 'y' || g, 'type', 'draft', 'text', repeat('x', 40000)), 1 from generate_series(1, 2) g;
+    raise exception 'FAIL: one statement went over the byte quota';
+  exception when program_limit_exceeded then null;
+  end;
+  -- tombstones do not count as records
+  insert into public.items (id, type, data, updated, deleted)
+    select 't' || g, 'fact', jsonb_build_object('id', 't' || g, 'type', 'fact', 'deleted', true), 1, true from generate_series(1, 70) g;
+  insert into public.items (id, type, data, updated)
+    select 'v' || g, 'fact', jsonb_build_object('id', 'v' || g, 'type', 'fact'), 1 from generate_series(1, 60) g;
+  -- deleting a live record (a tombstone, like the app) frees its place
+  update public.items set data = '{"id":"v1","type":"fact","deleted":true}', deleted = true, updated = 2 where id = 'v1';
+  insert into public.items (id, type, data, updated) values ('v61', 'fact', '{"id":"v61","type":"fact"}', 1);
+  begin
+    insert into public.items (id, type, data, updated) values ('v62', 'fact', '{"id":"v62","type":"fact"}', 1);
+    raise exception 'FAIL: 61 live records';
+  exception when program_limit_exceeded then null;
+  end;
+  delete from public.items where id like 'v%';
+
+  -- O4: in someone else's name the answer is always the same, before any other trigger
+  begin
+    insert into public.items (owner, id, type, data, updated) values
+      ('aaaaaaaa-0000-0000-0000-000000000001', 'pub', 'fact', '{"id":"pub","type":"fact","visibility":"public"}', 1);
+    raise exception 'FAIL: wrote as A';
+  exception when insufficient_privilege then
+    assert sqlerrm like '%row-level security%', sqlerrm;
+  end;
+
+  -- O3: a draft does not become a "fact" by changing the column only
+  insert into public.items (id, type, data, updated) values ('dr2', 'draft', '{"id":"dr2","type":"draft","text":"x","visibility":"public"}', 1);
+  update public.items set type = 'fact', updated = 2 where id = 'dr2';
+  assert (select type || '/' || visibility from public.items where id = 'dr2') = 'draft/private', 'type column changed alone';
+  update public.items set data = data - 'type', type = 'fact', updated = 3 where id = 'dr2';
+  assert (select type from public.items where id = 'dr2') = 'draft', 'type column changed with data.type gone';
+
+  -- O5: the new file's size counts when known
+  delete from storage.objects;
+  insert into storage.objects (bucket_id, name, metadata) values ('images', 'cccccccc-0000-0000-0000-000000000003/images/a.jpg', '{"size":600}');
+  begin
+    insert into storage.objects (bucket_id, name, metadata) values ('images', 'cccccccc-0000-0000-0000-000000000003/images/b.jpg', '{"size":600}');
+    raise exception 'FAIL: new file size ignored';
+  exception when insufficient_privilege then null;
+  end;
+  insert into storage.objects (bucket_id, name, metadata) values ('images', 'cccccccc-0000-0000-0000-000000000003/images/c.jpg', '{"size":300}');
+end $$;
+reset role;
+do $$ begin
+  assert (select items from public.item_usage where owner = 'cccccccc-0000-0000-0000-000000000003')
+       = (select count(*) from public.items where owner = 'cccccccc-0000-0000-0000-000000000003' and not deleted), 'live count drifted';
+end $$;
+-- O2: the public feed page comes from the keyset index, not a scan of every shared row
+reset request.jwt.claim.sub;
+create or replace function public.limits() returns jsonb language sql stable set search_path = '' as $$
+  select '{"item_bytes":200000,"item_string":50000,"item_tags":100,"item_images":50,"user_items":100000,
+           "user_bytes":100000000,"user_files":3,"user_file_bytes":1000,"shares_hour":100000}'::jsonb $$;
+insert into public.items (owner, id, type, data, updated)
+  select 'aaaaaaaa-0000-0000-0000-000000000001', 'perf' || g, 'fact', jsonb_build_object('id', 'perf' || g, 'type', 'fact', 'visibility', 'public'), 1
+  from generate_series(1, 3000) g;
+analyze public.items;
+-- as the function's owner (it is security definer), so items' RLS is not in the plan
+do $$
+declare l text; plan text := '';
+begin
+  -- the function body, as the planner sees it
+  for l in execute $q$explain select i.owner from public.items i
+      where i.visibility = 'public' and not i.deleted and i.public_data is not null and i.shared_at is not null
+        and i.owner <> 'cccccccc-0000-0000-0000-000000000003' and i.type = any (array['fact'])
+        and (i.shared_at, i.owner, i.id) < ('infinity'::timestamptz, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid, 'z')
+      order by i.shared_at desc, i.owner desc, i.id desc limit 30$q$ loop
+    plan := plan || l || E'\n';
+  end loop;
+  assert plan like '%items_feed_idx%' and plan not like '%Sort%', 'feed plan: ' || plan;
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = 'cccccccc-0000-0000-0000-000000000003';
+do $$ begin
+  assert (select count(*) from public.feed_page('public', null, null, null, null, 100)) = 100;
+end $$;
+reset role;
 
 -- ---------- anon ----------
 set role anon;

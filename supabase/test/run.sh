@@ -29,3 +29,9 @@ echo "== 005_sharing.sql (2 dəfə)"; "${PSQL[@]}" -f "$HERE/../005_sharing.sql"
 echo "== Paylaşma testləri"; "${PSQL[@]}" -f "$HERE/60_sharing_test.sql"
 echo "== 006_hardening.sql (2 dəfə)"; "${PSQL[@]}" -f "$HERE/../006_hardening.sql"; "${PSQL[@]}" -f "$HERE/../006_hardening.sql"
 echo "== Bərkitmə testləri (006)"; "${PSQL[@]}" -f "$HERE/70_hardening_test.sql"
+echo "== Eyni anda 10 yazı (kvota 5)"; "$HERE/75_quota_race.sh" "${PSQL[@]}"
+echo "== 006-dan sonra 002, 003, 005 özləri dayanır (sızma qayıtmır)"
+for f in 002_storage.sql 003_profiles.sql 005_sharing.sql; do
+  if "${PSQL[@]}" -f "$HERE/../$f" >/dev/null 2>&1; then echo "YIXILDI: $f 006-dan sonra işlədi"; exit 1; fi
+done
+"${PSQL[@]}" -At -c "select case when count(*) = 0 then 'QORUYUCU TESTİ KEÇDİ' else 'YIXILDI' end from pg_policies where tablename = 'items' and policyname in ('items: public records', 'items: friends'' records')" | grep -q KEÇDİ && echo "QORUYUCU TESTİ KEÇDİ"

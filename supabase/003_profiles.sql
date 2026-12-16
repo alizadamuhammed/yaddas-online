@@ -1,11 +1,20 @@
 -- Yaddaş dəftəri (online): Mərhələ 3 — profillər (ad dəyişmə, görünən ad, profil şəkli).
--- 001 və 002-dən sonra Supabase SQL Editor-a yapışdırın. Təkrar işlətmək təhlükəsizdir.
+-- 001 və 002-dən sonra Supabase SQL Editor-a yapışdırın. 006-dan əvvəl təkrar işlətmək təhlükəsizdir; 006-dan sonra fayl özü dayanır.
 --
 -- Profile pictures live in a separate PUBLIC bucket "avatars", one file per user:
 --   <user uuid>/avatar.jpg   (a small JPEG the app makes: 256×256)
 -- Public, because profiles are shown to other users (friends, search, feeds) and a public
 -- URL needs no signed-URL round trip per picture and caches well. Only the owner can write it.
 -- The notes' own pictures stay in the private "images" bucket (002).
+
+-- 006_hardening.sql artıq işlədilibsə, bu fayl dayanır: o, 006-nın qorumalarını geri qaytarardı
+-- (köhnə username_available). Lazım olsa, yalnız 006-nı yenidən işlədin.
+do $$ begin
+  if to_regclass('public.item_usage') is not null then
+    raise exception '006_hardening.sql artıq işlədilib: bu faylı (003) yenidən işlətməyin, lazım olsa 006-nı işlədin.';
+  end if;
+end $$;
+
 
 -- ---------- profiles ----------
 -- When the profile last changed: also the picture's cache-buster (?v=…).

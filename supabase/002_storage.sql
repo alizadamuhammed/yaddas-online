@@ -1,10 +1,19 @@
 -- Yaddaş dəftəri (online): Mərhələ 2 — şəkillər və kitab PDF-ləri üçün Storage.
--- 001_schema.sql-dən sonra Supabase SQL Editor-a yapışdırın. Təkrar işlətmək təhlükəsizdir.
+-- 001_schema.sql-dən sonra Supabase SQL Editor-a yapışdırın. 006-dan əvvəl təkrar işlətmək təhlükəsizdir; 006-dan sonra fayl özü dayanır.
 --
 -- Private bucket "images". Every file lives in its owner's folder:
 --   <user uuid>/<the app's own path>, e.g. 6f1c…/images/3a9e….jpg or 6f1c…/books/….pdf
 -- The app's records keep their old paths ('images/…', 'books/…'), so GitHub sync keeps working;
 -- only the cloud adds the '<uuid>/' prefix.
+
+-- 006_hardening.sql artıq işlədilibsə, bu fayl dayanır: o, 006-nın qorumalarını geri qaytarardı
+-- (kvotasız yükləmə policy-si). Lazım olsa, yalnız 006-nı yenidən işlədin.
+do $$ begin
+  if to_regclass('public.item_usage') is not null then
+    raise exception '006_hardening.sql artıq işlədilib: bu faylı (002) yenidən işlətməyin, lazım olsa 006-nı işlədin.';
+  end if;
+end $$;
+
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('images', 'images', false, 52428800,                 -- 50 MB: the free plan's per-file limit

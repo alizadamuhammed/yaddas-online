@@ -23,7 +23,8 @@ Tətbiq əvvəlki kimi hesabsız da işləyir. Supabase açarı boşdursa, onlin
      mətn, cavab, mənbə, müəllif, səhifə, link (yalnız http/https), teqlər, şəkillər, sual tipi/mövzusu/sətirləri, qəbul/rədd.
      **"Qeyd" (sual ideyası), şərh, təkrar tarixçəsi, ulduz, kitab səhifəsi və s. getmir.**
    - Serverdə qeydin tipləri və ölçüsü yoxlanır (teqlər siyahı, mətn sətir, qeyd ≤ 200 KB).
-   - Limitlər: istifadəçi başına 20 000 qeyd və 50 MB qeyd mətni; 3000 fayl və 500 MB fayl; saatda 30 yeni paylaşma.
+   - Limitlər: istifadəçi başına 20 000 qeyd (silinmişlər sayılmır) və 50 MB qeyd mətni; 3000 fayl və 150 MB fayl; saatda 30 yeni paylaşma.
+     Saatlıq limit keçiləndə qeyd xətasız yazılır, amma paylaşılmır: növbəti dəyişiklikdə (bir saatdan sonra) paylaşılır.
      Rəqəmlər `006_hardening.sql`-in əvvəlindəki `limits()` funksiyasındadır.
    - Qeydi gizlədib yenidən paylaşmaq onu lentin başına qaldırmır (gündə ən çox bir dəfə, yalnız daha geniş auditoriyaya).
    - Lent serverdə dostluğu yoxlayır, eyni anda paylaşılanlar səhifələmədə itmir. Menyu nişanı yalnız dostların qeydlərini sayır.
@@ -40,11 +41,10 @@ Testlər: brauzer testlərindən 59-u keçir. SQL testləri (RLS, yarışlar, St
    Settings → Pages → Build and deployment → Source: **GitHub Actions**.
 3. **SQL-i işlətmək.** Supabase → SQL Editor. `supabase/` qovluğundakı faylları **bu sıra ilə**, hər birini bütövlükdə yapışdırıb "Run" basın:
    `001_schema.sql` → `002_storage.sql` → `003_profiles.sql` → `004_friends.sql` → `005_sharing.sql` → **`006_hardening.sql`**.
-   Hər faylı ikinci dəfə işlətmək zərərsizdir.
-   **Sonradan 001, 002 və ya 005-i yenidən işlətsəniz, ardınca 006-nı da mütləq yenidən işlədin.**
-   Əks halda köhnə açıq oxuma qaydaları geri qayıdır və paylaşılan qeydin bütün sahələri yenidən görünür.
+   006 işlədildikdən sonra 002, 003 və 005 özləri dayanır ("006 artıq işlədilib" xətası). Bu normaldır: onları yenidən işlətməyin.
+   Yalnız 006-nı istənilən qədər yenidən işlətmək olar. 001-i yenidən işlətsəniz, ardınca 006-nı da işlədin.
 
-   > ⛔ **`supabase/test/` QOVLUĞUNDAKI HEÇ BİR FAYLI REAL SUPABASE-DƏ İŞLƏTMƏYİN** (`00_mock_auth.sql`, `01_mock_storage.sql`, `10_…`–`70_…`, `*.sh`).
+   > ⛔ **`supabase/test/` QOVLUĞUNDAKI HEÇ BİR FAYLI REAL SUPABASE-DƏ İŞLƏTMƏYİN** (`00_mock_auth.sql`, `01_mock_storage.sql`, `10_…`–`75_…`, `*.sh`).
    > Onlar yalnız lokal yoxlama üçündür:
    > - `00_mock_auth.sql` `auth.uid()` funksiyasını saxtası ilə əvəz edir və **bütün RLS qorumasını sındırır**;
    > - test faylları `truncate auth.users cascade` edir, yəni **bütün istifadəçiləri və qeydləri silir**.
@@ -69,6 +69,11 @@ Hər şey saxta Supabase serveri (brauzer testləri) və lokal PostgreSQL 16 (SQ
 - SQL fayllarının Supabase-in öz `auth` və `storage` sxemləri ilə işləməsi. Lokal testdə onların sadə əvəzediciləri var idi.
   Ən çox risk 002, 003, 005 və 006-nın `storage.objects` policy-lərindədir.
 - 006-nın fayl kvotası `storage.objects.metadata->>'size'`-a baxır. Real Supabase-də ölçünün orada olduğunu yoxlamaq lazımdır.
+- **Fayl kvotası işləyirmi?** 006-dan sonra SQL Editor-da bunu işlədin:
+  `select rolbypassrls from pg_roles where rolname = 'postgres';`
+  Cavab `true` olmalıdır. `false` olsa, kvota yoxlaması heç bir faylı görmür və hər şeyi buraxır: mənə deyin.
+- **Security Advisor** `shared_items` üçün "Security Definer View" xəbərdarlığı (ERROR) göstərəcək. Bu qəsdəndir.
+  **"Düzəlt" etməyin** (`security_invoker = true` etməyin), `items` üçün `force row level security` də yandırmayın: paylaşılan şəkillər görünməz olar.
   Kvota dolanda Storage 403 qaytara bilər; bu halda indiki tətbiq bütün sinxronu xəta ilə dayandırır (bax: açıq suallar).
 - 006-dan sonra iki hesabla yoxlayın: B A-nın dostlara açıq qeydini və şəklini lentdə görür, C görmür;
   C `items?owner=eq.<A>` sorğusu ilə heç nə almır.
@@ -89,7 +94,10 @@ Hər şey saxta Supabase serveri (brauzer testləri) və lokal PostgreSQL 16 (SQ
   "Qeyd" sahəsi (sual ideyası) paylaşılmır (006).
   Qeydi geri gizlətsəniz, başqalarının artıq "Mənə əlavə et" ilə götürdüyü surət onlarda qalır.
   Dostlar üçün olan qeydi götürən adamda GitHub sinxronu açıqdırsa, surət onun GitHub reposuna da gedir (tətbiq bunu soruşur).
-- **Limitlər** dolanda sinxron xəta göstərəcək (məsələn "too many records", "too many shares this hour"). Lazım olsa, `limits()`-dəki rəqəmləri dəyişib 006-nı yenidən işlədin.
+- **Limitlər** dolanda sinxron xəta göstərəcək (məsələn "too many records"). Lazım olsa, `limits()`-dəki rəqəmləri dəyişib 006-nı yenidən işlədin.
+  Diqqət: hələlik bir səhv və ya çox böyük qeyd (məsələn 50 000 simvoldan uzun mətn) bütün bulud sinxronunu dayandırır. Bu, tətbiqdə (`cloud.js`) düzəldilməlidir.
+- Fayl kvotası təxminidir: hər yükləmə limiti bir fayl qədər (50 MB-a qədər) keçə bilər. Qeydiyyat hamıya açıqdırsa, istifadəçi kvotası çoxlu hesab açmağa qarşı kömək etmir: email təsdiqi və CAPTCHA vacibdir.
+- İstifadəçi 30 gündə 5 ad dəyişib bu adları 30 gün başqalarından "saxlaya" bilər. Bu qəbul edilib.
 - **Pulsuz plan limitləri:** Supabase pulsuz planında 500 MB baza və 1 GB fayl yeri var. Kitab PDF-ləri yeri tez doldura bilər.
 - **Yarımçıq qalanlar:**
   - teqə görə toplu paylaşma yoxdur (qəsdən; qeydləri tək-tək açmaq daha təhlükəsizdir);

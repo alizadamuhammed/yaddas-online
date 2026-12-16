@@ -1,5 +1,5 @@
 -- Yaddaş dəftəri (online): Mərhələ 5 — paylaşma (dostlar / hamı), lent, paylaşılan şəkillər.
--- 001–004-dən sonra Supabase SQL Editor-a bütövlükdə yapışdırın. Təkrar işlətmək təhlükəsizdir.
+-- 001–004-dən sonra Supabase SQL Editor-a bütövlükdə yapışdırın. 006-dan əvvəl təkrar işlətmək təhlükəsizdir; 006-dan sonra fayl özü dayanır.
 --
 -- Who may read a record:
 --   private  only the owner (001)
@@ -11,6 +11,15 @@
 -- to other devices and to GitHub. The column is DERIVED from it by a trigger: the column and
 -- the record can never disagree, and a client cannot share a record by sending only the column.
 -- Only facts, materials and questions can be shared (not drafts, books or review sessions).
+
+-- 006_hardening.sql artıq işlədilibsə, bu fayl dayanır: o, 006-nın qorumalarını geri qaytarardı
+-- (items cədvəlini başqalarına açan policy-lər və köhnə items_share). Lazım olsa, yalnız 006-nı yenidən işlədin.
+do $$ begin
+  if to_regclass('public.item_usage') is not null then
+    raise exception '006_hardening.sql artıq işlədilib: bu faylı (005) yenidən işlətməyin, lazım olsa 006-nı işlədin.';
+  end if;
+end $$;
+
 
 -- When the record was shared (private -> friends/public): the feed's order, "new" marks.
 -- Set only by the trigger; editing a shared record does not move it to the top again.

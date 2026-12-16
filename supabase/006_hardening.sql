@@ -1,7 +1,11 @@
 -- Yaddaş dəftəri (online): 006 — paylaşmanın və limitlərin bərkidilməsi.
--- 001–005-dən sonra Supabase SQL Editor-a bütövlükdə yapışdırın. Təkrar işlətmək təhlükəsizdir.
--- DİQQƏT: 005-i sonradan yenidən işlətsəniz, ardınca bu faylı da yenidən işlədin
--- (005 köhnə oxuma policy-lərini və köhnə items_share-i geri qaytarır).
+-- 001–005-dən sonra Supabase SQL Editor-a bütövlükdə yapışdırın. Bu faylı təkrar işlətmək təhlükəsizdir.
+-- 006-dan sonra 002, 003 və 005 özləri dayanır (onlar bu faylın qorumalarını geri qaytarardı).
+--
+-- Triggers on items fire in name order:
+--   items_a_guard (owner = me, before anything) -> items_touch (001: an older copy is skipped)
+--   -> items_x1_check (types, sizes) -> items_x2_share (public_data, shared_at) -> items_x3_usage (quota).
+-- So a skipped (stale) row is never checked, counted or logged.
 --
 -- 1. Others never read public.items. A shared record is seen only through public.shared_items:
 --    a whitelist copy of its data (public_data), built by the trigger. note, comment, reviews,
@@ -29,10 +33,10 @@ as $$
     'item_string',    50000,                -- one text field
     'item_tags',      100,
     'item_images',    50,
-    'user_items',     20000,                -- records per user (deleted ones too)
+    'user_items',     20000,                -- records per user (deleted ones not counted)
     'user_bytes',     52428800,             -- 50 MB of records per user
     'user_files',     3000,                 -- files in the "images" bucket per user
-    'user_file_bytes', 524288000,           -- 500 MB of files per user
+    'user_file_bytes', 157286400,           -- 150 MB of files per user (the free plan has 1 GB in all)
     'shares_hour',    30                    -- new shares per user per hour
   );
 $$;
@@ -83,7 +87,29 @@ revoke execute on function public.items_public_data(jsonb) from public, anon;
 grant execute on function public.items_public_data(jsonb) to authenticated;
 
 -- ====================================================================================
--- 2. Checks on write: shape, types, sizes. The type column follows data.type.
+-- 0. Only in my own name, checked before any other trigger (they run as definer and would
+--    otherwise answer, by their error, questions about someone else's records).
+-- ====================================================================================
+create or replace function public.items_guard()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is not null and new.owner is distinct from (select auth.uid()) then
+    raise exception 'new row violates row-level security policy for table "items"' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.items_guard() from public, anon, authenticated;
+drop trigger if exists items_a_guard on public.items;
+create trigger items_a_guard
+  before insert or update on public.items
+  for each row execute function public.items_guard();
+
+-- ====================================================================================
+-- 2. Checks on write: shape, types, sizes. The type column always follows data.type.
 -- ====================================================================================
 create or replace function public.items_check()
 returns trigger
@@ -96,15 +122,19 @@ declare
   t text;
   e jsonb;
 begin
-  -- an update that does not touch data (e.g. this file's backfill) is not checked again
-  if tg_op = 'UPDATE' and new.data is not distinct from old.data then return new; end if;
+  -- The type column is never chosen apart from the record: a draft cannot become a "fact"
+  -- by changing only the column (and so skip the checks below).
+  if jsonb_typeof(new.data -> 'type') = 'string' then new.type := new.data ->> 'type';
+  elsif tg_op = 'UPDATE' then new.type := old.type;
+  end if;
+  -- an update that changes neither (e.g. this file's backfill) is not checked again
+  if tg_op = 'UPDATE' and new.data is not distinct from old.data and new.type is not distinct from old.type then return new; end if;
   if jsonb_typeof(new.data) is distinct from 'object' then
     raise exception 'invalid record: data must be an object' using errcode = '22023', hint = 'item_invalid';
   end if;
   if octet_length(new.data::text) > (lim ->> 'item_bytes')::int then
     raise exception 'record too large (% bytes)', octet_length(new.data::text) using errcode = '54000', hint = 'item_too_large';
   end if;
-  if jsonb_typeof(new.data -> 'type') = 'string' then new.type := new.data ->> 'type'; end if;
   if new.type not in ('fact', 'quote', 'question') then return new; end if;
 
   foreach k in array array['text', 'answer', 'source', 'sources', 'author', 'page', 'link', 'note', 'comment',
@@ -160,8 +190,9 @@ begin
 end;
 $$;
 revoke execute on function public.items_check() from public, anon, authenticated;
-drop trigger if exists items_check on public.items;
-create trigger items_check   -- before items_share (triggers fire in name order)
+drop trigger if exists items_check on public.items;          -- its first name
+drop trigger if exists items_x1_check on public.items;
+create trigger items_x1_check   -- after items_touch, before items_x2_share (name order)
   before insert or update on public.items
   for each row execute function public.items_check();
 
@@ -218,7 +249,12 @@ begin
     perform pg_advisory_xact_lock(hashtextextended('share:' || new.owner::text, 0));
     if (select count(*) from public.share_log where owner = new.owner and at > now() - interval '1 hour')
         >= (public.limits() ->> 'shares_hour')::int then
-      raise exception 'too many shares this hour' using errcode = 'P0001', hint = 'share_limit_hourly';
+      -- Over the hourly limit: not shared now, but no error either (an error would stop the whole
+      -- sync of this user). data.visibility stays, so the next write after an hour shares it.
+      new.visibility := 'private';
+      new.public_data := null;
+      new.shared_at := prev_at;
+      return new;
     end if;
     delete from public.share_log where owner = new.owner and at < now() - interval '1 day';
     insert into public.share_log (owner) values (new.owner);
@@ -230,8 +266,9 @@ begin
 end;
 $$;
 revoke execute on function public.items_share() from public, anon, authenticated;
-drop trigger if exists items_share on public.items;
-create trigger items_share
+drop trigger if exists items_share on public.items;          -- 005's name: fired before items_touch
+drop trigger if exists items_x2_share on public.items;
+create trigger items_x2_share
   before insert or update on public.items
   for each row execute function public.items_share();
 
@@ -251,7 +288,10 @@ create table if not exists public.item_usage (
 alter table public.item_usage enable row level security;   -- no policy
 revoke all on public.item_usage from anon, authenticated;
 
--- Fires after items_touch (name order), so a row that trigger skips is not checked.
+-- Fires last (name order), after items_touch: a skipped row is not counted.
+-- The total is raised HERE, row by row, under the row lock of item_usage: every row of a big insert
+-- sees the rows before it, and parallel writers of one user wait for each other. An error rolls the
+-- statement back, the total included. Deleted records (tombstones) are not counted as records.
 create or replace function public.items_usage_check()
 returns trigger
 language plpgsql
@@ -259,33 +299,40 @@ security definer
 set search_path = ''
 as $$
 declare
-  lim  jsonb := public.limits();
-  size bigint := octet_length(new.data::text);
-  u    public.item_usage;
-  grow bigint;
+  lim     jsonb := public.limits();
+  d_items int;
+  d_bytes bigint;
+  u       public.item_usage;
 begin
-  select * into u from public.item_usage where owner = new.owner;
   if tg_op = 'INSERT' then
-    if exists (select 1 from public.items where owner = new.owner and id = new.id) then return new; end if;   -- upsert: the update decides
-    if coalesce(u.items, 0) >= (lim ->> 'user_items')::int then
-      raise exception 'too many records' using errcode = '54000', hint = 'user_limit_items';
-    end if;
-    grow := size;
+    if exists (select 1 from public.items where owner = new.owner and id = new.id) then return new; end if;   -- upsert: the update counts
+    d_items := case when new.deleted then 0 else 1 end;
+    d_bytes := octet_length(new.data::text);
   else
-    grow := size - octet_length(old.data::text);
+    d_items := (case when new.deleted then 0 else 1 end) - (case when old.deleted then 0 else 1 end);
+    d_bytes := octet_length(new.data::text) - octet_length(old.data::text);
   end if;
-  if grow > 0 and coalesce(u.bytes, 0) + grow > (lim ->> 'user_bytes')::bigint then
+  if d_items = 0 and d_bytes = 0 then return new; end if;
+  insert into public.item_usage as t (owner, items, bytes) values (new.owner, d_items, d_bytes)
+    on conflict (owner) do update set items = t.items + excluded.items, bytes = t.bytes + excluded.bytes
+    returning * into u;
+  if d_items > 0 and u.items > (lim ->> 'user_items')::int then
+    raise exception 'too many records' using errcode = '54000', hint = 'user_limit_items';
+  end if;
+  if d_bytes > 0 and u.bytes > (lim ->> 'user_bytes')::bigint then
     raise exception 'storage for records is full' using errcode = '54000', hint = 'user_limit_bytes';
   end if;
   return new;
 end;
 $$;
 revoke execute on function public.items_usage_check() from public, anon, authenticated;
-drop trigger if exists items_usage_check on public.items;
-create trigger items_usage_check
+drop trigger if exists items_usage_check on public.items;     -- its first name
+drop trigger if exists items_x3_usage on public.items;
+create trigger items_x3_usage
   before insert or update on public.items
   for each row execute function public.items_usage_check();
 
+-- A deleted row gives its place back.
 create or replace function public.items_usage_track()
 returns trigger
 language plpgsql
@@ -293,33 +340,35 @@ security definer
 set search_path = ''
 as $$
 begin
-  if tg_op = 'INSERT' then
-    insert into public.item_usage as u (owner, items, bytes) values (new.owner, 1, octet_length(new.data::text))
-      on conflict (owner) do update set items = u.items + 1, bytes = u.bytes + excluded.bytes;
-  elsif tg_op = 'UPDATE' then
-    insert into public.item_usage as u (owner, items, bytes) values (new.owner, 0, octet_length(new.data::text) - octet_length(old.data::text))
-      on conflict (owner) do update set bytes = u.bytes + excluded.bytes;
-  else
-    update public.item_usage set items = items - 1, bytes = bytes - octet_length(old.data::text) where owner = old.owner;
-  end if;
+  update public.item_usage
+    set items = items - (case when old.deleted then 0 else 1 end), bytes = bytes - octet_length(old.data::text)
+    where owner = old.owner;
   return null;
 end;
 $$;
 revoke execute on function public.items_usage_track() from public, anon, authenticated;
 drop trigger if exists items_usage_track on public.items;
 create trigger items_usage_track
-  after insert or update or delete on public.items
+  after delete on public.items
   for each row execute function public.items_usage_track();
 
 -- The totals, counted again (safe to repeat).
 insert into public.item_usage as u (owner, items, bytes)
-  select owner, count(*), coalesce(sum(octet_length(data::text)), 0) from public.items group by owner
+  select owner, count(*) filter (where not deleted), coalesce(sum(octet_length(data::text)), 0) from public.items group by owner
   on conflict (owner) do update set items = excluded.items, bytes = excluded.bytes;
 
 -- ====================================================================================
 -- 3. Quotas on files: "images" bucket, per user (checked on upload)
 -- ====================================================================================
-create or replace function public.storage_quota_ok()
+-- The new file's size counts when Storage already knows it (metadata.size); otherwise the files
+-- before it. Each upload can still go over by one file (≤ the bucket's file_size_limit), and parallel
+-- uploads by one each: the limit is set with that in mind.
+-- NOTE: security definer, owned by postgres. On the real project postgres must bypass RLS
+-- (select rolbypassrls from pg_roles where rolname = 'postgres';  → true), or this sees no files
+-- and lets everything through. The setup notes (docs/seher-xulase.md) ask to check it.
+drop policy if exists "images: owner uploads" on storage.objects;
+drop function if exists public.storage_quota_ok();
+create or replace function public.storage_quota_ok(new_size bigint default 0)
 returns boolean
 language sql
 stable
@@ -328,19 +377,18 @@ set search_path = ''
 as $$
   select count(*) < (public.limits() ->> 'user_files')::int
      and coalesce(sum(case when o.metadata ->> 'size' ~ '^[0-9]+$' then (o.metadata ->> 'size')::bigint end), 0)
-         < (public.limits() ->> 'user_file_bytes')::bigint
+         + greatest(coalesce(new_size, 0), 0) <= (public.limits() ->> 'user_file_bytes')::bigint
   from storage.objects o
   where o.bucket_id = 'images' and o.name like (select auth.uid())::text || '/%';
 $$;
-revoke execute on function public.storage_quota_ok() from public, anon;
-grant execute on function public.storage_quota_ok() to authenticated;
+revoke execute on function public.storage_quota_ok(bigint) from public, anon;
+grant execute on function public.storage_quota_ok(bigint) to authenticated;
 
 -- 002's upload policy, with the quota.
-drop policy if exists "images: owner uploads" on storage.objects;
 create policy "images: owner uploads" on storage.objects
   for insert to authenticated
   with check (bucket_id = 'images' and (storage.foldername(name))[1] = (select auth.uid()::text)
-              and public.storage_quota_ok());
+              and public.storage_quota_ok(case when metadata ->> 'size' ~ '^[0-9]+$' then (metadata ->> 'size')::bigint else 0 end));
 
 -- ====================================================================================
 -- 1. Reading others' records: only through shared_items
@@ -401,29 +449,53 @@ update public.items set visibility = visibility where visibility <> 'private' an
 -- One page, newest first. scope 'friends': my friends' shared records (friends-only and public);
 -- 'public': everyone's public ones. Paging by (shared_at, owner, id) of the last row shown,
 -- so records shared in the same moment are never skipped.
+-- security definer, straight on items (not through the view): the conditions are plain, so the
+-- keyset index (items_feed_idx) serves a page without reading every shared row. It returns
+-- public_data only, and decides itself who sees what: nothing of mine, nothing deleted or private,
+-- friends-only rows only of my friends.
+drop function if exists public.feed_page(text, text, timestamptz, uuid, text, int);
 create or replace function public.feed_page(
   p_scope text, p_type text default null,
   p_before_at timestamptz default null, p_before_owner uuid default null, p_before_id text default null,
   p_limit int default 30)
 returns table (owner uuid, id text, type text, visibility text, shared_at timestamptz, data jsonb)
-language sql
+language plpgsql
 stable
-security invoker
+security definer
 set search_path = ''
 as $$
-  select s.owner, s.id, s.type, s.visibility, s.shared_at, s.data
-  from public.shared_items s
-  where case p_scope
-          when 'public' then s.visibility = 'public'
-          when 'friends' then s.owner in (
-            select case when f.requester = (select auth.uid()) then f.addressee else f.requester end
-            from public.friendships f where f.status = 'accepted')   -- RLS: only my own friendships
-          else false end
-    and (p_type is null or s.type = p_type)
-    and (p_before_at is null
-         or (s.shared_at, s.owner, s.id) < (p_before_at, coalesce(p_before_owner, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid), coalesce(p_before_id, '')))
-  order by s.shared_at desc, s.owner desc, s.id desc
-  limit least(greatest(coalesce(p_limit, 30), 1), 100);
+declare
+  me     uuid := (select auth.uid());
+  types  text[] := case when p_type is null then array['fact', 'quote', 'question'] else array[p_type] end;
+  b_at   timestamptz := coalesce(p_before_at, 'infinity');
+  b_own  uuid := coalesce(p_before_owner, 'ffffffff-ffff-ffff-ffff-ffffffffffff');
+  b_id   text := case when p_before_at is null then chr(1114111) else coalesce(p_before_id, '') end;
+  lim    int := least(greatest(coalesce(p_limit, 30), 1), 100);
+begin
+  if me is null then return; end if;
+  if p_scope = 'public' then
+    return query
+      select i.owner, i.id, i.type, i.visibility, i.shared_at, i.public_data
+      from public.items i
+      where i.visibility = 'public' and not i.deleted and i.public_data is not null and i.shared_at is not null
+        and i.owner <> me and i.type = any (types)
+        and (i.shared_at, i.owner, i.id) < (b_at, b_own, b_id)
+      order by i.shared_at desc, i.owner desc, i.id desc
+      limit lim;
+  elsif p_scope = 'friends' then
+    return query
+      select i.owner, i.id, i.type, i.visibility, i.shared_at, i.public_data
+      from public.items i
+      where i.owner in (select case when f.requester = me then f.addressee else f.requester end
+                        from public.friendships f
+                        where f.status = 'accepted' and me in (f.requester, f.addressee))
+        and i.visibility in ('friends', 'public') and not i.deleted and i.public_data is not null and i.shared_at is not null
+        and i.type = any (types)
+        and (i.shared_at, i.owner, i.id) < (b_at, b_own, b_id)
+      order by i.shared_at desc, i.owner desc, i.id desc
+      limit lim;
+  end if;
+end;
 $$;
 revoke execute on function public.feed_page(text, text, timestamptz, uuid, text, int) from public, anon;
 grant execute on function public.feed_page(text, text, timestamptz, uuid, text, int) to authenticated;
