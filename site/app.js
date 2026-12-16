@@ -26,9 +26,24 @@ function changed() {
 }
 
 // Change one record and stamp it.
+// A card (a record with `srs`) has two parts that change apart: its content and its review schedule.
+// `cupdated` stamps the content, `srs.t` the schedule; `updated` stays the record's version for the
+// sync (servers and GitHub keep the newer one), always the newest of the two.
+// A grade (a patch with `srs`) leaves the content stamp as it was.
 function touch(it, patch) {
-  Object.assign(it, patch, { updated: Date.now() });
+  const now = patch.srs?.t ?? Date.now();
+  if (patch.srs) it.cupdated = contentStamp(it);   // (an earlier write by another app becomes the content stamp)
+  else if (it.srs) it.cupdated = now;
+  Object.assign(it, patch, { updated: now });
 }
+// When the content last changed. A newer `updated` than both stamps means a write by an app that does not
+// know them (the original app: whole-record writes): that write counts as content.
+function contentStamp(it) {
+  const u = it.updated || 0;
+  if (it.cupdated == null || u > Math.max(it.cupdated, it.srs?.t || 0, it.mv || 0)) return u;
+  return it.cupdated;
+}
+const scheduleStamp = it => it.srs?.t || 0;
 
 // Stage 5: who may see a record (data.visibility; only with an online account, see feed.js
 // and supabase/005_sharing.sql). Missing means private.
@@ -54,15 +69,41 @@ function readVisField(root) {
 // Record kinds: fact, quote (material), question (NHN or Xəmsə), draft, book, session (a review in the archive).
 const TYPES = ['fact', 'quote', 'question', 'draft', 'book', 'session'];
 
-// Merge two lists by id; the newer `updated` wins.
+// Merge two lists by id; the newer `updated` wins. For cards the content and the review schedule
+// are chosen apart (each from the side that changed it last), so a grade on one device does not undo an
+// edit made on another, nor an edit a grade.
 function mergeItems(local, remote) {
   const map = new Map(local.map(i => [i.id, i]));
   for (const it of remote) {
     if (!it?.id || !TYPES.includes(it.type)) continue;
     const cur = map.get(it.id);
-    if (!cur || (it.updated || 0) > (cur.updated || 0)) map.set(it.id, it);
+    map.set(it.id, cur ? mergeRecord(cur, it) : it);
   }
   return [...map.values()];
+}
+const REVIEW_KEYS = ['srs', 'learn', 'misses'];
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function mergeRecord(a, b) {
+  const W = (b.updated || 0) > (a.updated || 0) ? b : a;   // the plain rule
+  if (!a.srs && !b.srs) return W;
+  const L = W === a ? b : a;
+  const ca = contentStamp(W), cl = contentStamp(L);
+  const C = cl > ca ? L : W;
+  const R = scheduleStamp(L) > scheduleStamp(W) ? L : W;
+  if (C.deleted) return C === W ? W : { ...C, updated: (W.updated || 0) + 1 };
+  const misses = Math.max(a.misses || 0, b.misses || 0);
+  const out = { ...C };
+  for (const k of REVIEW_KEYS) { if (R[k] === undefined) delete out[k]; else out[k] = R[k]; }
+  if (misses) out.misses = misses;
+  if (misses > (R.misses || 0)) out.learn = true;   // the other side marked a miss later (the original app)
+  if (C === W && REVIEW_KEYS.every(k => sameJson(out[k], W[k]))) return W;
+  // Something of both: a new version, newer than both, so it reaches every copy (servers keep the newer).
+  // The stamps stay honest: `cupdated` and `srs.t` as they were; `mv` marks this version as a merge,
+  // so it is not taken for a write by another app (see contentStamp).
+  out.cupdated = contentStamp(C);
+  out.updated = (W.updated || 0) + 1;
+  out.mv = out.updated;
+  return out;
 }
 
 // ---------- Text helpers ----------

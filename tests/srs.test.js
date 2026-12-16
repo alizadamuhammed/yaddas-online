@@ -142,3 +142,152 @@ test('ana səhifə: "Bu günün təkrarı" sayğacı və düyməsi', async () =>
   assert.equal(await page.evaluate(() => rv.queue[0]), 'h0');
   assert.deepEqual(D.errors, []);
 });
+
+test('ease bərpası, öyrənmədə səhv ease-i azaltmır, gündə bir azalma; gələcək tarixlər sıxılır; interval mətni', async () => {
+  const D = await phone();
+  const r = await D.page.evaluate(() => {
+    const now = new Date(2026, 11, 15, 20, 0).getTime();
+    const run = (it, grades, t = now) => { for (const g of grades) it.srs = nextSrs(it, g, t); if (grades.includes(0)) it.misses = it.srs.m; return it.srs; };
+    const learning = run({ misses: 0 }, [0, 0, 0, 0]);
+    const a = { misses: 0 };
+    run(a, [2, 2]);
+    const afterHard = run(a, [1, 1, 1, 1, 1, 1]).ease;
+    const recovered = run(a, Array(12).fill(2)).ease;
+    const b = { misses: 0 };
+    run(b, [2, 2, 2]);
+    b.srs = nextSrs(b, 0, now); b.misses = 1;
+    b.srs = nextSrs(b, 2, now);
+    b.srs = nextSrs(b, 0, now + 60000); b.misses = 2;
+    const twoLapses = b.srs;
+    // A clock running a year ahead.
+    const ahead = now + 365 * 86400000;
+    const fut = { id: 'f', type: 'fact', text: 't', answer: 'a', misses: 0, srs: { due: ahead + 2 * 86400000, ivl: 2, ease: 2.5, reps: 1, since: ahead, t: ahead } };
+    const clampedDue = dueAt(fut, now) === now;
+    const clampedSince = nextSrs(fut, 2, now).since === now;
+    // Due again 10 minutes after a miss, not before.
+    const m = { misses: 0 };
+    m.srs = nextSrs(m, 0, now); m.misses = 1;
+    const labels = [ivlLabel(m.srs, now), ivlLabel({ ivl: 1 }), ivlLabel({ ivl: 40 }), ivlLabel({ ivl: 90 }), ivlLabel({ ivl: 480 })];
+    return { learning: [learning.ease, learning.lapses], afterHard, recovered, twoLapses: [twoLapses.ease, twoLapses.lapses],
+      clampedDue, clampedSince, due: [isDueCard(m, now + 5 * 60000), isDueCard(m, now + 11 * 60000)], labels };
+  });
+  assert.deepEqual(r.learning, [2.5, 0]);
+  assert.ok(r.afterHard < 1.8, String(r.afterHard));
+  assert.ok(r.recovered >= r.afterHard + 0.5, `${r.afterHard} -> ${r.recovered}`);   // +0.05 per "Bilirdim"
+  assert.deepEqual(r.twoLapses, [2.35, 2]);   // 2.5 + 0.05 (3rd Bilirdim capped) - 0.2 once: two misses on one day
+  assert.equal(r.clampedDue, true);
+  assert.equal(r.clampedSince, true);
+  assert.deepEqual(r.due, [false, true]);
+  assert.deepEqual(r.labels, ['10 dəq', '1 gün', '40 gün', '3 ay', '1,3 il']);
+  // newToday ignores a stamp from the future.
+  const n = await D.page.evaluate(() => {
+    const t = Date.now() + 30 * 86400000;
+    items.push({ id: 'fz', type: 'fact', text: 't', answer: 'a', created: 1, updated: 1, srs: { due: t, ivl: 1, ease: 2.5, reps: 1, since: t, t } });
+    return newToday();
+  });
+  assert.equal(n, 0);
+  assert.deepEqual(D.errors, []);
+});
+
+test('mergeItems: məzmun və cədvəl ayrıca birləşir (iki cihaz, orijinal app, silinmə)', async () => {
+  const D = await phone();
+  const r = await D.page.evaluate(() => {
+    const base = { id: 'k', type: 'fact', text: 'Köhnə', answer: 'C', note: '', created: 1, updated: 1000 };
+    const clone = x => JSON.parse(JSON.stringify(x));
+    const at = (t, fn) => { const real = Date.now; Date.now = () => t; try { fn(); } finally { Date.now = real; } };
+    // Device A edits, device B grades later.
+    const A = clone(base), B = clone(base);
+    at(2000, () => touch(A, { text: 'Yeni' }));
+    gradeCard(B, 2, 3000);
+    const ab = mergeItems([clone(A)], [clone(B)])[0], ba = mergeItems([clone(B)], [clone(A)])[0];
+    const out = { ab: [ab.text, ab.srs?.reps, ab.updated], ba: [ba.text, ba.srs?.reps, ba.updated], same: JSON.stringify(ab) === JSON.stringify(ba) };
+    // Merging the result again changes nothing (both devices end the same).
+    out.stable = mergeItems([clone(ab)], [clone(A)])[0].updated === ab.updated && mergeItems([clone(ab)], [clone(B)])[0].updated === ab.updated;
+    // A content edit after a grade on the other device keeps the grade.
+    const C = clone(ab);
+    at(5000, () => touch(C, { note: 'qeyd' }));
+    const D2 = clone(ab);
+    gradeCard(D2, 1, 4000);
+    const cd = mergeItems([clone(C)], [clone(D2)])[0];
+    out.cd = [cd.text, cd.note, cd.srs.reps, cd.srs.t];
+    // The original app (knows nothing of the stamps) edits the text later: its edit wins, the grade stays.
+    const O = clone(ab);
+    Object.assign(O, { text: 'Orijinaldan', srs: { ...O.srs, reps: 0 } }, { updated: 9000 });   // an older copy of srs, say
+    const G = clone(ab);
+    gradeCard(G, 2, 8000);
+    const og = mergeItems([clone(G)], [clone(O)])[0];
+    out.og = [og.text, og.srs.t];
+    // The original app says "bilmirəm" later: the card is due, learn on.
+    const M = clone(G);
+    Object.assign(M, { learn: true, misses: (M.misses || 0) + 1 }, { updated: 9500 });
+    const mg = mergeItems([clone(G)], [clone(M)])[0];
+    out.mg = [mg.learn, dueAt(mg)];
+    // A deletion newer than the content wins over a later grade.
+    const X = clone(base);
+    at(2500, () => { for (const k of Object.keys(X)) if (!['id', 'type', 'created'].includes(k)) delete X[k]; Object.assign(X, { deleted: true, updated: Date.now() }); });
+    const xb = mergeItems([clone(B)], [clone(X)])[0];
+    out.del = [!!xb.deleted, xb.updated > B.updated];
+    return out;
+  });
+  assert.deepEqual(r.ab, ['Yeni', 1, 3001]);
+  assert.deepEqual(r.ba, ['Yeni', 1, 3001]);
+  assert.equal(r.same, true);
+  assert.equal(r.stable, true);
+  assert.deepEqual(r.cd, ['Yeni', 'qeyd', 2, 4000]);
+  assert.deepEqual(r.og, ['Orijinaldan', 8000]);
+  assert.deepEqual(r.mg, [true, 0]);
+  assert.deepEqual(r.del, [true, true]);
+  assert.deepEqual(D.errors, []);
+});
+
+test('iki cihaz bir hesabda: birində redaktə, digərində təkrar — sinxrondan sonra ikisi də qalır', async () => {
+  const { user, signIn } = require('./helpers');
+  const supa = fakeSupabase({ users: user('a@example.com', 'aysel') });
+  const A = await mkDevice(browser, srv, supa), B = await mkDevice(browser, srv, supa);
+  for (const d of [A, B]) {
+    await d.page.setViewportSize({ width: 390, height: 844 });
+    await signIn(d.page, 'a@example.com');
+    await d.page.evaluate(() => { scheduleCloud = () => {}; });   // the test decides when each syncs
+  }
+  const sync = d => d.page.evaluate(() => runCloud());
+  await A.page.evaluate(() => { const now = Date.now(); items.push({ id: 'kk', type: 'fact', text: 'Köhnə mətn', answer: 'Cavab', tags: [], note: '', created: now, updated: now }); changed(); });
+  await sync(A); await sync(B);
+  assert.equal(await B.page.evaluate(() => byId('kk')?.text), 'Köhnə mətn');
+  // A (not yet synced) fixes the text; B, a moment later, grades the card.
+  await A.page.evaluate(() => { touch(byId('kk'), { text: 'Düzəldilmiş mətn' }); changed(); });
+  await new Promise(r => setTimeout(r, 20));
+  await B.page.evaluate(() => { gradeCard(byId('kk'), 2); changed(); });
+  await sync(A); await sync(B); await sync(A);
+  // B grades again, A edits the note without having pulled it.
+  await B.page.evaluate(() => { gradeCard(byId('kk'), 1); changed(); });
+  await sync(B);
+  await new Promise(r => setTimeout(r, 20));
+  await A.page.evaluate(() => { touch(byId('kk'), { note: 'Qeyd' }); changed(); });
+  await sync(A); await sync(B); await sync(A);
+  const get = d => d.page.evaluate(() => { const k = byId('kk'); return [k.text, k.note, k.srs?.reps, k.updated]; });
+  const a = await get(A), b = await get(B);
+  assert.deepEqual(a.slice(0, 3), ['Düzəldilmiş mətn', 'Qeyd', 2]);
+  assert.deepEqual(b, a);
+  const row = [...supa.state.rows.values()].find(r => r.id === 'kk');
+  assert.deepEqual([row.data.text, row.data.note, row.data.srs.reps, row.updated], a);
+  assert.deepEqual([...A.errors, ...B.errors], []);
+});
+
+test('təkrarda ox düymələri səhifəni sürüşdürmür', async () => {
+  const D = await phone();
+  const page = D.page;
+  await page.evaluate(() => { const now = Date.now(); items.push({ id: 'ar', type: 'fact', text: 'Mətn', answer: 'Cavab', created: now, updated: now }); changed(); });
+  await page.click('.nav-btn[data-type=review]');
+  await page.evaluate(() => startReview([byId('ar')]));
+  await page.click('#review .card');
+  await page.waitForSelector('#review .card.revealed');
+  const prevented = await page.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    document.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  assert.equal(prevented, true);
+  assert.equal(await page.evaluate(() => byId('ar').srs.reps), 1);
+  assert.equal(await page.evaluate(() => rv.results[0][4]), 1);
+  assert.deepEqual(D.errors, []);
+});

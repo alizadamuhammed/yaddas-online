@@ -9,101 +9,150 @@ const isCard = it => it.type === 'fact' && !it.deleted && !!it.answer?.trim();
 // ---------- Hiding the answer in the text ----------
 // Pack cards are written as stories and usually say the answer themselves ("Tomas Hardinin…" for
 // "Tomas Hardi"). Before the answer is shown, its words are replaced by "___" in the text.
-// The answer's main part counts (quotes and a part in brackets dropped); "A / B" and "A, B" are
-// alternatives. Words of 4+ letters match by stem (Azerbaijani suffixes: "Hardinin" for "Hardi");
-// shorter words and numbers only as a whole word, or (3 letters) inside the whole answer phrase.
+// - Alternatives: "A / B", "A; B", "A, B" (not "3,14"); a part in brackets counts too (often an alias or
+//   the author: "Dictamnus albus ("yanar kol")", "Bir cüt mavi göz (Tomas Hardi)").
+// - A word matches with Azerbaijani endings only ("Nilin", "Ayı", "Əlinin", "Bakıdakı", "Babəyin" for
+//   "Babək", "Qazağın" for "Qazaq"), so "Roma" does not hide "Romantika" nor "Lenin" "Leninqrad".
+//   Words of 6+ letters also match by stem (the answer itself is often inflected: "restavrasiyaları").
+// - Hyphenated words are matched by their parts ("Sankt-Peterburqda" for "Peterburq"); the whole is hidden.
+// - Short words (2-3 letters) and numbers on their own: a number, or a name (capital letter in the answer)
+//   that is not a common word; otherwise only inside the whole answer phrase ("yanar kolun").
 const MASK = '___';
-const WORD_RE = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+const WORD_RE = /(?:\p{N}+(?:[.,]\p{N}+)*|[\p{L}\p{N}]+)(?:['’-][\p{L}\p{N}]+)*/gu;
+// Endings after the (folded) word: plural, possessive, case, then -ki / -dır / -dək.
+const ENDING_RE = /^['’]?(?:lar|ler)?(?:s?[iu])?(?:n?in|n?un|[ny]?[iu]|[ny]?[ae]|n?[dt][ae]n?|y?l[ae])?(?:ki|[dt][iu]r|dek)?$/;
+const MASK_STOP = new Set(['ve', 'ya', 'da', 'de', 'ki', 'ile', 'bu', 'bir', 'son', 'ilk', 'the', 'of', 'and', 'an', 'in', 'on', 'to', 'at',
+  'la', 'le', 'les', 'du', 'des', 'el', 'von', 'van', 'der', 'den', 'di', 'al', 'ibn', 'bin', 'mr', 'st']);
 function answerParts(answer) {
-  let main = String(answer || '').replace(/\([^)]*\)/g, ' ');
-  if (!main.trim()) main = String(answer || '').replace(/[()]/g, ' ');
-  return main.split(/\s*[\/;,]\s*|\s+(?:və ya|və|or)\s+/u)
-    .map(p => [...p.matchAll(WORD_RE)].map(m => fold(m[0])))
-    .filter(ws => ws.length);
+  const a = String(answer || '').replace(/["«»“”„]/g, ' ');
+  const inside = [...a.matchAll(/\(([^)]*)\)/g)].map(m => m[1]);
+  const main = a.replace(/\([^)]*\)/g, ' ');
+  const words = p => [...p.matchAll(WORD_RE)].flatMap(m => m[0].split('-')).filter(Boolean)
+    .map(w => ({ f: fold(w), num: /^\p{N}/u.test(w), cap: /^\p{Lu}/u.test(w) }));
+  return [main, ...inside].flatMap(p => p.split(/\s*[\/;]\s*|,(?!\p{N})\s*|\s+(?:və ya|or)\s+/u))
+    .map(words).filter(ws => ws.length);
 }
+const endingOk = rest => ENDING_RE.test(rest);
 function wordMatches(tok, w, inPhrase = false) {
-  if (tok === w || tok.startsWith(w + '-') || tok.startsWith(w + "'") || tok.startsWith(w + '’')) return true;
-  if (inPhrase && w.length === 3 && !/^\p{N}+$/u.test(w)) return tok.startsWith(w);   // "yanar kolun" for "yanar kol"
-  if (w.length < 4 || /^\p{N}+$/u.test(w)) return false;
-  const stem = w.length <= 5 ? w : w.slice(0, Math.max(5, w.length - 2));
-  return tok.startsWith(stem);
+  const f = w.f;
+  if (tok === f) return true;
+  if (w.num) return false;
+  if (tok.startsWith(f) && endingOk(tok.slice(f.length))) return f.length >= 2;
+  // Babək -> Babəyin, Qazaq -> Qazağın (folded: k -> y, q -> g)
+  const soft = f.length >= 3 && { k: 'y', q: 'g' }[f.at(-1)];
+  if (soft && tok.startsWith(f.slice(0, -1) + soft) && endingOk(tok.slice(f.length))) return true;
+  // The answer's word is the inflected one: "Henri" for "Henrinin", "tavanı" for "tavanının".
+  if (tok.length >= 4 && f.startsWith(tok) && endingOk(f.slice(tok.length))) return true;
+  if (inPhrase && f.length === 3) return tok.startsWith(f);   // "yanar kolun" for "yanar kol"
+  if (f.length < 6) return false;
+  return tok.startsWith(f.slice(0, Math.max(5, f.length - 2)));
 }
+// May this word be hidden on its own (outside the whole answer phrase)?
+const alone = (w, single) => w.f.length >= 4 ? !MASK_STOP.has(w.f) : w.num || (w.f.length >= 2 && (single || (w.cap && !MASK_STOP.has(w.f))));
 function maskAnswer(text, answer) {
   text = String(text || '');
   const parts = answerParts(answer);
   if (!parts.length) return text;
-  const toks = [...text.matchAll(WORD_RE)].map(m => ({ i: m.index, end: m.index + m[0].length, f: fold(m[0]) }));
+  // Tokens are the parts of hyphenated words; `g` is the whole word they belong to.
+  const toks = [];
+  for (const m of text.matchAll(WORD_RE)) {
+    const g = { i: m.index, end: m.index + m[0].length };
+    for (const piece of m[0].split('-')) if (piece) toks.push({ f: fold(piece), g });
+  }
   const hide = new Set();
   for (let t = 0; t < toks.length; t++) {
     for (const ws of parts) {
-      // The whole phrase here (short words included)?
       if (t + ws.length <= toks.length && ws.every((w, k) => wordMatches(toks[t + k].f, w, ws.length > 1))) {
-        for (let k = 0; k < ws.length; k++) hide.add(t + k);
+        for (let k = 0; k < ws.length; k++) hide.add(toks[t + k].g);
       }
-      // Any long word of it on its own.
-      if (ws.some(w => w.length >= 4 && wordMatches(toks[t].f, w))) hide.add(t);
+      if (ws.some(w => alone(w, ws.length === 1) && wordMatches(toks[t].f, w))) hide.add(toks[t].g);
     }
   }
   if (!hide.size) return text;
   let out = '', pos = 0;
-  for (let t = 0; t < toks.length; t++) {
-    if (!hide.has(t)) continue;
-    const gap = text.slice(pos, toks[t].i);
+  for (const g of [...hide].sort((x, y) => x.i - y.i)) {
+    const gap = text.slice(pos, g.i);
     // Neighbouring hidden words become one gap: the number of words would be a hint.
-    if (out.endsWith(MASK) && /^\s*$/.test(gap)) { pos = toks[t].end; continue; }
+    if (out.endsWith(MASK) && /^\s*$/.test(gap)) { pos = g.end; continue; }
     out += gap + MASK;
-    pos = toks[t].end;
+    pos = g.end;
   }
   return out + text.slice(pos);
 }
 
 // ---------- Spaced repetition ----------
 // A simple SM-2: after the answer, "Bilmədim" / "Çətin" / "Bilirdim". The card keeps its schedule in
-// `srs` (inside the record, so it syncs with it, `updated` decides as for any change):
+// `srs` (inside the record, so it syncs with it):
 //   { due: ms (start of the due day; 10 minutes after a miss), ivl: days, ease, reps, lapses,
 //     since: first graded as a new card (counts the new cards of a day; 0 for an older "bilmirəm" card),
-//     m: `misses` when last graded }
+//     m: `misses` when last graded, ll: day of the last lapse, t: when graded }
+// `srs.t` is the schedule's own stamp: a grade does not make the card's content "newer", and
+// mergeItems (app.js) takes the content and the schedule from whichever side changed each last.
 // Older records have no `srs`: a card marked "bilmirəm" (`learn`) is due now, the rest are new cards,
 // let in a few a day (the daily limit), so a big base or a pack does not all come due at once.
 // The `learn` flag and `misses` stay as before ("Bilmədiklərim", and the original app reads them);
 // if the original app marks a miss later (misses grows past `m`), the card is due again.
 const MIN = 60000;
+const DAY_MS = 86400000;
 const dayStart = (t = Date.now()) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const addDays = (t, n) => { const d = new Date(dayStart(t)); d.setDate(d.getDate() + n); return d.getTime(); };
-function dueAt(it) {
+function dueAt(it, now = Date.now()) {
   const s = it.srs;
   if (!s || !Number.isFinite(s.due)) return it.learn ? 0 : null;
   if ((it.misses || 0) > (s.m || 0)) return 0;
+  // Graded on a device whose clock ran ahead: a due date further than the interval allows is now.
+  if (s.due > now + ((s.ivl || 0) + 1) * DAY_MS) return now;
   return s.due;
 }
 const isNewCard = it => dueAt(it) === null;
-const isDueCard = (it, now = Date.now()) => { const d = dueAt(it); return d !== null && d < addDays(now, 1); };
+// Due now: a due day has begun (due is its start), or the 10 minutes after a miss are over.
+const isDueCard = (it, now = Date.now()) => { const d = dueAt(it, now); return d !== null && d <= now; };
 // grade: 0 = Bilmədim, 1 = Çətin, 2 = Bilirdim
 function nextSrs(it, grade, now = Date.now()) {
   const s = it.srs || {};
-  let ease = s.ease || 2.5, ivl = s.ivl || 0, reps = s.reps || 0, lapses = s.lapses || 0, due;
+  let ease = s.ease || 2.5, ivl = s.ivl || 0, reps = s.reps || 0, lapses = s.lapses || 0, ll = s.ll || 0, due;
+  const learning = reps === 0;   // new, or relearning after a miss: no ease changes
   if (grade === 0) {
-    lapses++; reps = 0; ivl = 0; ease = Math.max(1.3, ease - 0.2);
+    // Forgetting a learnt card lowers the ease, once a day at most.
+    if (!learning && ll !== dayStart(now)) ease = Math.max(1.3, ease - 0.2);
+    if (!learning) { lapses++; ll = dayStart(now); }
+    reps = 0; ivl = 0;
     due = now + 10 * MIN;
   } else {
-    const hard = reps === 0 ? 1 : Math.max(ivl + 1, Math.round(ivl * 1.2));
-    if (grade === 1) { ivl = hard; ease = Math.max(1.3, ease - 0.15); }
-    else ivl = Math.max(hard + 1, reps === 0 ? 2 : reps === 1 ? 5 : Math.round(ivl * ease));
+    const hard = learning ? 1 : Math.max(ivl + 1, Math.round(ivl * 1.2));
+    if (grade === 1) { ivl = hard; if (!learning) ease = Math.max(1.3, ease - 0.15); }
+    else { ivl = Math.max(hard + 1, learning ? 2 : reps === 1 ? 5 : Math.round(ivl * ease)); ease = Math.min(2.5, ease + 0.05); }
     ivl = Math.min(ivl, 3650);
     reps++;
     due = addDays(now, ivl);
   }
-  return { due, ivl, ease: Math.round(ease * 100) / 100, reps, lapses, since: s.since ?? (isNewCard(it) ? now : 0), m: (it.misses || 0) + (grade === 0 ? 1 : 0) };
+  const since = Number.isFinite(s.since) ? Math.min(s.since, now) : (isNewCard(it) ? now : 0);   // a stamp from the future: now
+  const out = { due, ivl, ease: Math.round(ease * 100) / 100, reps, lapses, since, m: (it.misses || 0) + (grade === 0 ? 1 : 0), t: now };
+  if (ll) out.ll = ll;
+  return out;
 }
-const ivlLabel = (srs, now = Date.now()) => (srs.ivl ? `${srs.ivl} gün` : `${Math.round((srs.due - now) / MIN)} dəq`);
-// New cards let in today: those graded for the first time today.
-const newToday = (now = Date.now()) => live().filter(i => isCard(i) && i.srs?.since >= dayStart(now)).length;
+function ivlLabel(srs, now = Date.now()) {
+  const d = srs.ivl;
+  if (!d) return `${Math.max(1, Math.round((srs.due - now) / MIN))} dəq`;
+  if (d < 45) return `${d} gün`;
+  if (d < 365) return `${Math.round(d / 30.4)} ay`;
+  return `${String(Math.round(d / 36.5) / 10).replace('.', ',')} il`;
+}
+// New cards let in today: those graded for the first time today (a stamp from a clock running ahead does not count).
+const newToday = (now = Date.now()) => live().filter(i => isCard(i) && i.srs?.since >= dayStart(now) && i.srs.since <= now + DAY_MS).length;
 const newLeft = (o = rvOpts) => (o.newPerDay === 'all' ? Infinity : Math.max(0, (+o.newPerDay || 15) - newToday()));
 // Today's review: the due cards (longest overdue first), then new ones up to the daily limit (oldest first).
 function todayQueue(list, o = rvOpts) {
   const due = list.filter(i => isDueCard(i)).sort((a, b) => dueAt(a) - dueAt(b));
   const fresh = list.filter(isNewCard).sort((a, b) => (a.created || 0) - (b.created || 0)).slice(0, newLeft(o));
   return { due, fresh, all: [...due, ...fresh] };
+}
+// A grade, written into the card. touch() keeps the content stamp (cupdated) as it was.
+function gradeCard(it, grade, now = Date.now()) {
+  const patch = { srs: nextSrs(it, grade, now) };
+  if (grade === 0) { patch.misses = (it.misses || 0) + 1; patch.learn = true; }
+  else if (grade === 2 && it.learn) patch.learn = false;
+  touch(it, patch);
 }
 
 const RV_OPTS_KEY = 'yaddas-online.rvopts';
@@ -229,12 +278,7 @@ function record(grade, timeout = false) {
   const it = byId(rv.queue[rv.i]);
   const ms = timeout ? rv.opts.timer * 1000 : (rv.revealMs ?? Date.now() - rv.shownAt);
   rv.results.push([rv.queue[rv.i], grade ? 1 : 0, ms, timeout ? 1 : 0, grade]);
-  if (it && !it.deleted) {
-    const patch = { srs: nextSrs(it, grade) };
-    if (grade === 0) { patch.misses = (it.misses || 0) + 1; patch.learn = true; }
-    else if (grade === 2 && it.learn) patch.learn = false;
-    touch(it, patch);
-  }
+  if (it && !it.deleted) gradeCard(it, grade);
 }
 
 function answerCard(grade) {
@@ -284,9 +328,11 @@ function reviewKey(e) {
   if (e.key === 'Escape') { finishEarly(); return; }
   if (rv.timedOut) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nextCard(); } return; }
   if (!rv.revealed && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); revealCard(); return; }
-  if (rv.revealed && (e.key === '1' || e.key === 'ArrowLeft')) answerCard(0);
-  if (rv.revealed && (e.key === '2' || e.key === 'ArrowDown')) answerCard(1);
-  if (rv.revealed && (e.key === '3' || e.key === 'ArrowRight')) answerCard(2);
+  if (!rv.revealed) return;
+  const grade = { 1: 0, ArrowLeft: 0, 2: 1, ArrowDown: 1, 3: 2, ArrowRight: 2 }[e.key];
+  if (grade === undefined) return;
+  e.preventDefault();   // the arrows must not scroll the page too
+  answerCard(grade);
 }
 
 // ---------- Views ----------
@@ -368,7 +414,7 @@ function reviewHomeView() {
   const setup = el('div', { className: 'setup' },
     el('h3', { textContent: 'Yeni təkrar' }),
     el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Kartlar' }),
-      segmented([['due', `Vaxtı çatanlar (${today.all.length})`], ['all', 'Hamısı'], ['learn', `Bilmədiklərim (${learnAll.length})`]], rvOpts.only, v => set({ only: v }))),
+      segmented([['due', `Vaxtı çatanlar (${todayQueue(cardPool({ ...rvOpts, only: 'all' })).all.length})`], ['all', 'Hamısı'], ['learn', `Bilmədiklərim (${learnAll.length})`]], rvOpts.only, v => set({ only: v }))),
     rvOpts.only === 'due' ? el('div', { className: 'setup-row' }, el('span', { className: 'setup-label', textContent: 'Gündə yeni kart' }),
       segmented([[5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30'], ['all', 'Limitsiz']], rvOpts.newPerDay ?? 15, v => set({ newPerDay: v }))) : null,
     rvOpts.only === 'due' ? el('p', { className: 'hint', textContent: `Əvvəl vaxtı çatanlar, sonra yenilər (bu gün daha ${Number.isFinite(newLeft()) ? newLeft() : 'limitsiz'}). Yeni kart: hələ heç vaxt qiymətləndirilməyib, məsələn paketdən gələn.` }) : null,

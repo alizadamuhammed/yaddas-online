@@ -93,7 +93,7 @@ function renderHome() {
         dayFactOpen
           ? el('p', { className: 'h-fact-a', textContent: f.answer })
           : el('p', { className: 'h-fact-a hidden-answer', textContent: '• • •', title: 'Cavabı görmək üçün toxun' }),
-        el('p', { className: 'h-fact-q', textContent: dayFactOpen ? f.text : maskAnswer(f.text, f.answer) }),
+        el('p', { className: 'h-fact-q', textContent: dayFactOpen ? f.text : (f.prompt?.trim() || (rvOpts.mask === false ? f.text : maskAnswer(f.text, f.answer))) }),
         f.tags?.length ? el('div', { className: 'tags' }, ...f.tags.map(t => tagChip(t))) : null,
       ),
       el('button', { type: 'button', className: 'small', textContent: '🎲 Başqa', onclick: () => {

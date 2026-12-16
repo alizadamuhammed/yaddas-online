@@ -1,6 +1,6 @@
 // Network first, so a new version shows up right away; cache as offline fallback.
 // Names start with 'yaddas-online-' so this app never touches the caches of the original app on the same domain.
-const CACHE = 'yaddas-online-v15';
+const CACHE = 'yaddas-online-v16';
 const CDN_CACHE = 'yaddas-online-cdn-v1';
 const ASSETS = ['./', 'index.html', 'style.css', 'store.js', 'app.js', 'images.js', 'sync.js', 'ocr.js', 'questions.js', 'drafts.js', 'review.js', 'home.js', 'pack.js', 'friends.js', 'books.js', 'config.js', 'account.js', 'cloud.js', 'profile.js', 'social.js', 'feed.js', 'main.js', 'vendor/supabase.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
